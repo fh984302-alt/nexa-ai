@@ -392,10 +392,10 @@ async function extractPdfText(file) {
   for (let n = 1; n <= pageLimit; n++) {
     const page = await pdf.getPage(n);
     const content = await page.getTextContent();
-    const line = content.items.map((item) => item.str || "").join(" ").replace(/\\s+/g, " ").trim();
+    const line = content.items.map((item) => item.str || "").join(" ").replace(/\s+/g, " ").trim();
     if (line) pages.push(`Page ${n}: ${line}`);
   }
-  return { text: pages.join("\\n\\n").slice(0, 12000), totalPages: pdf.numPages, readPages: pageLimit };
+  return { text: pages.join("\n\n").slice(0, 12000), totalPages: pdf.numPages, readPages: pageLimit };
 }
 async function runPdf() {
   if (busy) return;
@@ -408,7 +408,7 @@ async function runPdf() {
     const extracted = await extractPdfText(PDF.file);
     if (!extracted.text.trim()) throw new Error("No selectable text was found. Scanned-image PDFs need OCR, which is not included.");
     const instr = PDF.task === "Ask a question" ? q : PDFT[PDF.task] + (q ? ` Also: ${q}` : "");
-    const prompt = `${instr}\\nUse only the PDF text below. Do not invent facts. Refer to page numbers when possible. The PDF has ${extracted.totalPages} pages; text was extracted from the first ${extracted.readPages} pages.\\n\\n${extracted.text}`;
+    const prompt = `${instr}\nUse only the PDF text below. Do not invent facts. Refer to page numbers when possible. The PDF has ${extracted.totalPages} pages; text was extracted from the first ${extracted.readPages} pages.\n\n${extracted.text}`;
     const r = await localStream([{ role: "user", content: prompt }], (x) => {
       PDF.out = x;
       const e = $("#tout");
