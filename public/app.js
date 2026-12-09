@@ -186,7 +186,7 @@ async function localStream(input, onText, status, sys = LOCALSYS, max = 700, tem
 async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3, mode = "tool") {
   if (navigator.onLine) {
     const cloud = await stream(mode, messages, onText);
-    if (!cloud.err) return { ...cloud, via: "cloud" };
+    if (!cloud.err || cloud.err === "Stopped") return { ...cloud, via: "cloud" };
     if (!(S.localReady && S.localModel === DEFAULT_LOCAL_MODEL)) return { ...cloud, via: "cloud" };
     status("Cloud AI is unavailable. Trying the optional offline model…");
   }
