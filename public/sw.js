@@ -1,6 +1,7 @@
-/* Nexa AI service worker: lets the app open offline. Never caches /api/*. */
-const V = "nexa-v7";
-const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/js/icons.js", "/js/md.js", "/js/store.js", "/js/offline.js", "/js/visual.js", "/favicon.svg", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
+/* Nexa AI service worker: supports both root hosting and GitHub project pages. */
+const BASE = new URL("./", self.location.href).pathname;
+const V = "nexa-v8";
+const SHELL = ["", "index.html", "style.css", "app.js", "js/icons.js", "js/md.js", "js/store.js", "js/offline.js", "js/visual.js", "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"].map((p) => BASE + p);
 const RUNTIME = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
 
 self.addEventListener("install", (e) => {
@@ -13,10 +14,10 @@ self.addEventListener("fetch", (e) => {
   const r = e.request;
   if (r.method !== "GET") return;
   const u = new URL(r.url);
-  if (u.origin === location.origin && u.pathname.startsWith("/api/")) return; // always live
+  if (u.origin === location.origin && u.pathname.startsWith(BASE + "api/")) return;
   if (u.origin !== location.origin && !RUNTIME.includes(u.hostname)) return;
   if (r.mode === "navigate") {
-    e.respondWith(fetch(r).then((res) => { const cp = res.clone(); caches.open(V).then((c) => c.put("/index.html", cp)); return res; }).catch(() => caches.match("/index.html")));
+    e.respondWith(fetch(r).then((res) => { const cp = res.clone(); caches.open(V).then((c) => c.put(BASE + "index.html", cp)); return res; }).catch(() => caches.match(BASE + "index.html")));
     return;
   }
   e.respondWith(caches.open(V).then(async (c) => {
