@@ -51,6 +51,8 @@ const PREFER = [
   { re: /^SmolLM2-360M-Instruct-q4f16_1/, label: "SmolLM2 360M (smallest, fastest)" },
   { re: /^Qwen2\.5-0\.5B-Instruct-q4f16_1/, label: "Qwen2.5 0.5B (small)" },
   { re: /^Llama-3\.2-1B-Instruct-q4f16_1/, label: "Llama 3.2 1B (better answers, bigger)" },
+  { re: /^Qwen2\.5-1\.5B-Instruct-q4f16_1/, label: "Qwen2.5 1.5B (good quality, many languages)" },
+  { re: /^gemma-2-2b-it-q4f16_1/, label: "Gemma 2 2B (best quality here, needs a strong device)" },
 ];
 
 let lib = null;
@@ -83,12 +85,12 @@ export async function ensureEngine(id, onProgress = () => {}) {
   return engine;
 }
 
-export async function localChat(messages, onText, signal, system, maxTokens = 700) {
+export async function localChat(messages, onText, signal, system, maxTokens = 700, temperature = 0.7) {
   if (!engine) throw new Error("The offline AI is not loaded.");
   const chunks = await engine.chat.completions.create({
     messages: [{ role: "system", content: system }, ...messages],
     stream: true,
-    temperature: 0.7,
+    temperature,
     max_tokens: maxTokens,
   });
   let out = "";

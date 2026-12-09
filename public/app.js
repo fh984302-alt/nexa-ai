@@ -153,15 +153,15 @@ async function stream(mode, messages, onText, extra) {
   busy = false; ctl = null;
   return { out, err };
 }
-const TOOLSYS = "You are Nexa AI running on the user's own device. Do exactly what the request asks and reply with only the result. Be accurate and do not invent facts.";
-const LOCALSYS = "You are Nexa AI running offline on the user's own device. Be brief, honest and plain. Say when you are not sure. Put code in fenced blocks.";
-async function localStream(input, onText, status, sys = LOCALSYS, max = 700) {
+const TOOLSYS = "You are Nexa AI running on the user's own device. Do exactly what the request asks and reply with only the result. Follow the language the request asks for; otherwise reply in the language the user wrote in (English, Urdu or Roman Urdu). Be accurate, keep it clear and well organised, and do not invent facts.";
+const LOCALSYS = "You are Nexa AI running offline on the user's own device. Be brief, honest and plain. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are not sure. Put code in fenced blocks.";
+async function localStream(input, onText, status, sys = LOCALSYS, max = 700, temp = 0.7) {
   busy = true; ctl = new AbortController();
   let out = "", err = "";
   try {
     await off.ensureEngine(S.localModel, (p) => status(`Loading offline AI… ${Math.round(p.progress * 100)}%`));
     status("");
-    out = await off.localChat(input, (t) => { out = t; onText(t); }, ctl.signal, sys, max);
+    out = await off.localChat(input, (t) => { out = t; onText(t); }, ctl.signal, sys, max, temp);
   } catch (e) { if (!ctl.signal.aborted) err = (e && e.message) || "The offline AI could not run on this device."; }
   busy = false; ctl = null;
   return { out, err };
@@ -307,7 +307,7 @@ function laH() {
   if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Ready: ${esc(S.localModel)}</div><div class="bar"><button class="btn s" data-a="laRemove">Remove from this device</button></div>`;
   if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Starting…")} Keep this tab open.</p>`;
   if (!gpu) return `${intro}<div class="warn">This browser does not support WebGPU, so Offline AI cannot run here. Try Chrome or Edge on a computer.</div>`;
-  if (LA.state === "choose") return `${intro}${LA.models.length ? LA.models.map((m) => `<div class="row"><div class="ico">${ic("cpu")}</div><span class="t">${esc(m.label)}<div class="mut" style="font-size:12px">Needs about ${m.vramMB} MB of graphics memory. The download is large, so use Wi-Fi.</div></span><button class="btn sm" data-a="laGet" data-id="${esc(m.id)}"data-net>Download</button></div>`).join("") : '<div class="warn">No small model was found in the library list.</div>'}`;
+  if (LA.state === "choose") return `${intro}<p class="note" style="margin-bottom:10px">Bigger models answer better but need a stronger device and a bigger download. If unsure, start with the smallest.</p>${LA.models.length ? LA.models.map((m) => `<div class="row"><div class="ico">${ic("cpu")}</div><span class="t">${esc(m.label)}<div class="mut" style="font-size:12px">Needs about ${m.vramMB} MB of graphics memory. The download is large, so use Wi-Fi.</div></span><button class="btn sm" data-a="laGet" data-id="${esc(m.id)}"data-net>Download</button></div>`).join("") : '<div class="warn">No small model was found in the library list.</div>'}`;
   return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Checking…" : "Set up offline AI"}</button></div><p class="note">Needs internet once, to download the model. Then it works offline.</p>`;
 }
 function playerH() {
@@ -368,7 +368,7 @@ async function runStudio(extra) {
   const t = T[id]; t.v = v; let prompt;
   if (extra) { const base = (($("#wout") || {}).value || t.out).trim(); if (!base) return; prompt = `Revise the text below. ${extra} Return only the revised text.\n\n${base}`; } else prompt = c.build(OPT[id], v);
   t.out = ""; t.err = ""; render();
-  const r = await localStream([{ role: "user", content: prompt }], (x) => { t.out = x; if (view !== id) return; const e = $("#tout") || $("#wout"); if (e) { if (c.edit) e.value = x; else e.innerHTML = md(x); } }, (m) => { const st = $("#lstat"); if (st) st.textContent = m; }, TOOLSYS, 1400);
+  const r = await localStream([{ role: "user", content: prompt }], (x) => { t.out = x; if (view !== id) return; const e = $("#tout") || $("#wout"); if (e) { if (c.edit) e.value = x; else e.innerHTML = md(x); } }, (m) => { const st = $("#lstat"); if (st) st.textContent = m; }, TOOLSYS, 1400, 0.3);
   t.out = r.out; t.err = r.err; if (r.out) { S.runs++; log(id, extra ? "Refined: " + (v || "text") : v); } save(); if (view === id) render();
 }
 const currentOut = (id) => id === "pdf" ? PDF.out : id === "write" && $("#wout") ? $("#wout").value : (T[id] || {}).out || "";
