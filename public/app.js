@@ -18,7 +18,7 @@ const FEAT = {
   chat: { i: "chat", t: "AI chat", d: "Ask questions, learn, write and code with an AI assistant.", net: "ai" },
   image: { i: "image", t: "Image prompt studio", d: "Create detailed prompts for image tools. Image generation is not connected in this free release.", net: "ai" },
   video: { i: "video", t: "Video storyboard", d: "Turn an idea into a scene-by-scene storyboard with narration.", net: "ai" },
-  pdf: { i: "file", t: "PDF assistant", d: "Read selectable PDF text, summarize it and ask questions on-device.", net: "ai" },
+  pdf: { i: "file", t: "PDF assistant", d: "Extract selectable PDF text, then summarize it or ask questions with cloud AI or the optional offline model.", net: "ai" },
   write: { i: "pen", t: "Writing assistant", d: "Essays, emails, CVs, captions, stories and more.", net: "ai" },
   code: { i: "code", t: "Coding assistant", d: "Write, explain, debug and refactor code.", net: "ai" },
   study: { i: "book", t: "Study assistant", d: "Explain topics, quiz yourself, plan revision.", net: "ai" },
@@ -170,7 +170,7 @@ async function stream(mode, messages, onText, extra) {
   busy = false; ctl = null;
   return { out, err };
 }
-const TOOLSYS = "You are Nexa AI running on the user's own device. Do exactly what the request asks and reply with only the result. Follow the language the request asks for; otherwise reply in the language the user wrote in (English, Urdu or Roman Urdu). Be accurate, keep it clear and well organised, and do not invent facts.";
+const TOOLSYS = "You are Nexa AI, a helpful assistant. Do exactly what the request asks Do exactly what the request asks and reply with only the result. Follow the language the request asks for; otherwise reply in the language the user wrote in (English, Urdu or Roman Urdu). Be accurate, keep it clear and well organised, and do not invent facts.";
 const LOCALSYS = "You are Nexa AI running offline on the user's own device. Be brief, honest and plain. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are not sure. Put code in fenced blocks.";
 async function localStream(input, onText, status, sys = LOCALSYS, max = 700, temp = 0.7) {
   busy = true; ctl = new AbortController();
@@ -245,7 +245,7 @@ const V = {
     const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
     return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, write, study and plan with cloud AI when configured, plus an optional offline model.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
-    <div class="card modecard"><div><b>${S.localReady ? "Local AI is ready" : "Set up your free AI"}</b><div class="mut">${S.localReady ? "Chat and all tools run on your device. Free, private, no limits, and they work offline." : "Nexa AI uses one small local model. Download it once in the chat; no model selection needed."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
+    <div class="card modecard"><div><b>${S.localReady ? "Offline fallback is ready" : "AI connection status"}</b><div class="mut">Cloud AI tools require a Netlify deployment and a Gemini API key stored securely on the server. A small optional offline model is available for basic use.</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
     <h2>Tools</h2><div class="grid">${ids.map((id, k) => `<button class="card" style="--i:${k}" data-a="nav" data-v="${id}"><div class="ico">${ic(FEAT[id].i)}</div><b>${FEAT[id].t}</b><div class="mut">${FEAT[id].d}</div><div class="cardfoot">${bdg(FEAT[id].net)}<span class="go">Open ${ic("arrow")}</span></div></button>`).join("")}</div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div><h2 style="margin-top:10px">Recent activity</h2>${S.acts.slice(0, 5).map(actRow).join("") || noact()}${S.acts.length ? `<button class="btn s" data-a="nav" data-v="history">View all activity</button>` : ""}</div>
     <div><h2 style="margin-top:10px">Last 7 days</h2><div class="card"><div class="wk" role="img" aria-label="Activity per day over the last 7 days: ${w.map((x) => x.l + " " + x.n).join(", ")}">${w.map((x) => `<div><b>${x.n}</b><i class="${x.n ? "" : "z"}" style="height:${x.n ? Math.max(8, (x.n / mx) * 80) : 4}px"></i><span>${x.l}</span></div>`).join("")}</div></div></div></div>`;
@@ -253,7 +253,7 @@ const V = {
   chat() {
     const c = chat(), ms = c ? c.msgs : [], eng = chatEngine();
     const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Cloud AI</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}Local AI · free · on your device</span>` : "";
-    const blocked = eng === "nolocal" ? "Download the one Nexa AI model once to start chatting." : "";
+    const blocked = eng === "nolocal" ? "You are offline. Download the optional Nexa AI model in Settings to use chat offline." : "";
     return `<div class="chatw">${ms.length ? `<div class="chead"><b>${esc(c.title)}</b><div class="bar"><button class="btn s sm" data-a="export">${ic("dl")}<span>Export</span></button><button class="btn s sm" data-a="newchat">${ic("plus")}<span>New chat</span></button><button class="btn sm ${sureChat ? "d" : "s"}" data-a="clearchat">${ic("trash")}<span>${sureChat ? "Tap again to clear" : "Clear conversation"}</span></button></div></div>` : ""}
     <div id="msgs" class="msgs">${ms.length ? ms.map((m, i) => msgH(m, i, ms)).join("") : `<div class="cta">${CHAT_ILL}<h1>How can I help?</h1><p class="mut" style="margin:0">Ask a question, get a draft or work through a problem.</p>${blocked ? "" : `<div class="chips" style="justify-content:center">${["Explain quantum computing simply", "Draft a polite follow-up email", "Plan a 3-day study schedule"].map((t) => `<button class="chip" data-a="chip" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>`}</div>`}</div>
     ${blocked ? `<div class="warn">${blocked}</div>${setupCardH()}` : ""}
@@ -496,7 +496,7 @@ async function runImagePrompt() {
   const prompt = `Create one detailed, ready-to-use image-generation prompt based on this idea. Preserve the user's subject and important details. Add composition, lighting, environment, camera perspective, mood and realistic visual details. Style: ${S.ip.style}. Aspect ratio: ${S.ip.ratio}. Avoid text, logos and watermarks inside the image. Return only the final prompt, maximum 180 words.\n\nIdea: ${v}`;
   const r = await assistantRequest([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 320, 0.45);
   IM.promptOut = (r.out || "").trim();
-  IM.promptErr = r.err || (!IM.promptOut ? "The local AI returned an empty prompt. Try again." : "");
+  IM.promptErr = r.err || (!IM.promptOut ? "The AI returned an empty prompt. Check the connection and try again." : "");
   if (IM.promptOut) { S.runs++; log("image", v); }
   save();
   if (view === "image") render();
