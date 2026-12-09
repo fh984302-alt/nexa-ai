@@ -53,7 +53,7 @@ export async function localChat(messages,onText,signal,system,maxTokens=700,temp
       ? "Assistant: " + String(m.content||"")
       : "User: " + String(m.content||"")),
     "Assistant:"
-  ].filter(Boolean).join("\\n");
+  ].filter(Boolean).join("\n");
   const result=await engine(transcript,{max_new_tokens:Math.min(maxTokens,384),do_sample:temperature>0,temperature,return_full_text:false});
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
   const item=result&&result[0]&&result[0].generated_text;
