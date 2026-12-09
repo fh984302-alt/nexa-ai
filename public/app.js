@@ -170,7 +170,7 @@ async function stream(mode, messages, onText, extra) {
   busy = false; ctl = null;
   return { out, err };
 }
-const TOOLSYS = "You are Nexa AI, a helpful assistant. Do exactly what the request asks Do exactly what the request asks and reply with only the result. Follow the language the request asks for; otherwise reply in the language the user wrote in (English, Urdu or Roman Urdu). Be accurate, keep it clear and well organised, and do not invent facts.";
+const TOOLSYS = "You are Nexa AI, a helpful assistant. Do exactly what the request asks and reply with only the result. Follow the language the request asks for; otherwise reply in the language the user wrote in (English, Urdu or Roman Urdu). Be accurate, keep it clear and well organised, and do not invent facts.";
 const LOCALSYS = "You are Nexa AI running offline on the user's own device. Be brief, honest and plain. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are not sure. Put code in fenced blocks.";
 async function localStream(input, onText, status, sys = LOCALSYS, max = 700, temp = 0.7) {
   busy = true; ctl = new AbortController();
