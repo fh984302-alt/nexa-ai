@@ -2,31 +2,36 @@
 
 Your Intelligence. Beyond Limits.
 
-Nexa AI is an installable web app with on-device AI options and useful offline tools. It does not require an account or a paid API key for its local modes.
+Nexa AI is an installable web app with an on-device offline model and an optional secure cloud AI backend.
 
-## AI engine options
-- **WebGPU / WebLLM:** faster local inference on supported browsers and graphics hardware. Larger models require more memory and may not run on phones or integrated graphics.
-- **CPU / Transformers.js:** fallback for browsers without WebGPU. It uses ONNX Runtime Web (WASM) with the compact SmolLM2 360M ONNX model, quantized for lower memory use. It is slower and primarily English-focused.
-- **No-AI tools:** Notes Visualizer, saved library, and basic text utilities remain available without a model.
+## Publish on Netlify
 
-The model is downloaded on first setup and cached by the browser. A successful download does not guarantee that every device has enough RAM to run it. Clearing browser site data can remove cached model files. Keep the tab open during setup and use a stable Wi-Fi connection.
+[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/fh984302-alt/nexa-ai)
 
-## Features and honest limits
-- AI chat and writing, code, study, summarizer, translator and idea tools use the selected on-device model.
-- PDF assistant extracts selectable text; scanned-image OCR is not included.
-- Video Studio creates a production blueprint and storyboard preview; it does not render a finished MP4, generate video clips, or publish to YouTube.
-- Image Prompt Studio creates prompts; actual image generation is not connected in this free release.
-- Notes Visualizer creates mind maps, key points, flashcards and keywords without AI.
+Select **Deploy to Netlify** to import this repository. The Netlify configuration publishes the `public/` folder and routes `/api/ai` to the secure serverless function.
 
-## Cloud AI
-A cloud AI mode is not enabled in this static GitHub Pages release. It would require a separately deployed secure backend and a provider key; no key is stored in the browser. Do not treat a placeholder API route as a working cloud service.
+After the first deployment, add a secret environment variable in Netlify:
+- Name: `GEMINI_API_KEY`
+- Value: your Google AI Studio API key
 
-## Publish
-GitHub Pages deploys the `public/` directory with the repository workflow. Netlify can also publish the `public` directory without a build step.
+Then trigger a redeploy. Never put the API key in frontend files, GitHub commits, or public messages. Cloud chat will not work until this secret is configured.
+
+## AI modes and limitations
+
+- **Cloud chat:** Uses Gemini through the Netlify serverless function. Requires the `GEMINI_API_KEY` environment variable.
+- **Offline AI:** Downloads the compact SmolLM2 360M ONNX model once and runs it locally through CPU/WASM. It is small and English-focused, much less capable than ChatGPT, and may be slow on lower-memory devices. Opening Offline AI shows the model setup/download screen; this is expected.
+- **Offline utilities:** Notes Visualizer and saved notes can be used without a model.
+
+## Important
+
+GitHub Pages can host the static app but cannot run the Netlify serverless function. For cloud chat, use the Netlify deployment above. The current offline model is not equivalent to ChatGPT and a successful download does not guarantee that every device can run it.
 
 ## Structure
+
 ```
 public/            app shell, styles, service worker, PWA assets
-public/js/         local AI engines, storage, notes and UI helpers
+public/js/         local AI engine, storage, notes and UI helpers
+netlify/functions/ secure cloud AI endpoint
+netlify.toml       Netlify publish and API routing configuration
 tests/             unit tests and static test server
 ```
