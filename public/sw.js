@@ -1,6 +1,6 @@
 /* Nexa AI service worker: supports both root hosting and GitHub project pages. */
 const BASE = new URL("./", self.location.href).pathname;
-const V = "nexa-v17";
+const V = "nexa-v18";
 const SHELL = ["", "index.html", "style.css", "app.js", "js/icons.js", "js/md.js", "js/store.js", "js/offline.js", "js/visual.js", "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"].map((p) => BASE + p);
 const RUNTIME = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
 
