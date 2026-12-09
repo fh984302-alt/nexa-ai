@@ -172,7 +172,7 @@ async function localStream(input, onText, status, sys = LOCALSYS, max = 700, tem
   busy = false; ctl = null;
   return { out, err };
 }
-function chatEngine() { return S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"; }
+function chatEngine() { return navigator.onLine ? "cloud" : (S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"); }
 
 /* ---------- Layout pieces ---------- */
 function side() {
