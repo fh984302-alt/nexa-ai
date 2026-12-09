@@ -298,10 +298,10 @@ V.image = () => `<div class="studio wide">${head("image")}
 V.video = () => `<div class="studio wide">${head("video")}
   <label>What should the video be about?</label><textarea id="vpr" rows="4" dir="auto" placeholder="Describe your video idea…">${esc(VM.p)}</textarea>
   <div class="opts">${sel("video", "style", "Video style", VST)}${sel("video", "dur", "Duration", VDU)}</div>
-  <div class="bar"><button class="btn" data-a="vgen">${ic("play")}Create storyboard</button>${VM.data ? `<button class="btn s" data-a="vcopy">${ic("copy")}Copy storyboard</button>` : ""}</div>
-  <p class="note">Creates a scene-by-scene storyboard and animated preview, not a rendered video file. Runs with the free on-device AI.</p>
+  <div class="bar"><button class="btn" data-a="vgen">${ic("play")}Create video plan</button>${VM.data ? `<button class="btn s" data-a="vcopy">${ic("copy")}Copy storyboard</button>` : ""}</div>
+  <p class="note">Builds scenes, voice-over, YouTube title, description, tags and subtitles. This release does not render a finished MP4.</p>
   ${VM.err ? `<div class="warn err">${esc(VM.err)}</div>` : ""}
-  ${VM.data ? `<div id="player">${playerH()}</div><div class="card">${VM.data.scenes.map((s, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(s.title)}</b><div class="mut">${esc(s.visual)}</div><small>${esc(s.camera)} · ${s.seconds}s</small></span></button>`).join("")}</div>` : ""}
+  ${VM.data ? `<div class="card" style="margin:14px 0"><h2 style="margin-top:0">${esc(VM.data.title)}</h2><b>YouTube description</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.description || "")}</p><b>Suggested tags</b><p class="mut">${esc((VM.data.tags || []).join(" · "))}</p><div class="bar"><button class="btn s" data-a="vmeta">${ic("copy")}Copy YouTube details</button><button class="btn s" data-a="vmd">${ic("dl")}Download production plan</button><button class="btn s" data-a="vsrt">${ic("dl")}Download subtitles (.srt)</button><a class="btn s" href="https://studio.youtube.com/" target="_blank" rel="noopener">Open YouTube Studio</a></div></div><div id="player">${playerH()}</div><h2>Scene-by-scene production plan</h2><div class="card">${VM.data.scenes.map((x, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(x.title)}</b><div class="mut">${esc(x.visual)}</div><small>${esc(x.camera)} · ${x.seconds}s</small><div class="mut" style="white-space:normal;margin-top:5px">Voice-over: ${esc(x.narration)}</div></span></button>`).join("")}</div>` : ""}
 </div>`;
 V.pdf = () => `<div class="studio wide">${head("pdf")}
   <p class="note">Choose a text-based PDF up to 4 MB. The free local AI can read the first 30 pages (up to 12,000 extracted characters). Scanned-image PDFs need OCR, which is not included.</p>
@@ -545,14 +545,30 @@ async function runVideo() {
   const v = ( ($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
   if (!S.localReady) { VM.err = "Set up the free on-device AI first."; if (view === "video") render(); return; }
   VM.p = v; VM.err = ""; VM.data = null; vstop(); VM.idx = 0; VM.el = 0; const o = OPT.video; render();
-  const prompt = `Plan a ${o.dur} ${o.style.toLowerCase()} video about: ${v}\nReply with only JSON in this shape: {"title":"short title","scenes":[{"title":"","visual":"what we see, one sentence","camera":"shot type or move","narration":"voice-over line","seconds":5}]}\nUse 4 to 6 scenes whose seconds add up to about ${parseInt(o.dur)}.`;
-  const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1200, 0.35);
+  const prompt = `Create a practical video production pack for a ${o.dur} ${o.style.toLowerCase()} video about: ${v}
+Reply with ONLY valid JSON: {"title":"YouTube-ready title","description":"YouTube description with a short hook and useful call to action","tags":["tag1","tag2"],"scenes":[{"title":"scene title","visual":"what viewers see","camera":"shot type or movement","narration":"voice-over line","seconds":5}]}
+Use 4 to 6 scenes. Scene seconds should add up close to ${parseInt(o.dur)}. Keep narration concise and suitable for a general audience. No markdown fences.`;
+  const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1600, 0.35);
   const j = parseJ(r.out);
-  const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((s) => s && s.title).map((s) => ({ title: String(s.title), visual: String(s.visual || ""), camera: String(s.camera || "Medium shot"), narration: String(s.narration || ""), seconds: Math.min(15, Math.max(2, Math.round(Number(s.seconds)) || 5)) })) : [];
-  if (sc.length) { VM.data = { title: String(j.title || "Storyboard"), scenes: sc }; S.runs++; log("video", v); save(); }
+  const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((x) => x && x.title).map((x) => ({ title: String(x.title), visual: String(x.visual || ""), camera: String(x.camera || "Medium shot"), narration: String(x.narration || ""), seconds: Math.min(30, Math.max(2, Math.round(Number(x.seconds)) || 5)) })) : [];
+  if (sc.length) { VM.data = { title: String(j.title || "Video production plan"), description: String(j.description || ""), tags: Array.isArray(j.tags) ? j.tags.map(String).slice(0, 15) : [], scenes: sc }; S.runs++; log("video", v); save(); }
   else if (r.err) VM.err = r.err;
-  else if (r.out) VM.err = "No storyboard came back. Try rephrasing your idea.";
+  else if (r.out) VM.err = "No production plan came back. Try a shorter or clearer idea.";
   if (view === "video") render();
+}
+function videoPackText() {
+  if (!VM.data) return "";
+  const d = VM.data;
+  return `# ${d.title}\n\n## YouTube description\n${d.description || ""}\n\n## Tags\n${(d.tags || []).join(", ")}\n\n## Production storyboard\n` + d.scenes.map((x, i) => `### Scene ${i + 1}: ${x.title} (${x.seconds}s)\n**Visual:** ${x.visual}\n**Camera:** ${x.camera}\n**Voice-over:** ${x.narration}`).join("\n\n");
+}
+function srtTime(sec) {
+  const ms = Math.max(0, Math.round(sec * 1000)), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), x = Math.floor((ms % 60000) / 1000), z = ms % 1000;
+  return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(x).padStart(2,"0")},${String(z).padStart(3,"0")}`;
+}
+function videoSrt() {
+  if (!VM.data) return "";
+  let t = 0;
+  return VM.data.scenes.map((x, i) => { const start = t; t += x.seconds; return `${i + 1}\n${srtTime(start)} --> ${srtTime(t)}\n${x.narration || x.title}\n`; }).join("\n");
 }
 function vtick() { const d = VM.data; if (!d || view !== "video") { vstop(); return; } VM.el += 0.1; if (VM.el >= d.scenes[VM.idx].seconds) { VM.el = 0; VM.idx++; if (VM.idx >= d.scenes.length) { VM.idx = 0; vstop(); } } const p = $("#player"); if (p) p.innerHTML = playerH(); document.querySelectorAll(".sc").forEach((e, i) => e.classList.toggle("on", i === VM.idx)); }
 function vplay() { if (!VM.data) return; if (VM.play) vstop(); else { VM.play = true; clearInterval(vt); vt = setInterval(vtick, 100); } const p = $("#player"); if (p) p.innerHTML = playerH(); }
@@ -629,7 +645,10 @@ document.addEventListener("click", (e) => {
   else if (a === "vfill") fill("#vpr", d.t);
   else if (a === "vplay") vplay();
   else if (a === "vseek") { VM.idx = +d.i; VM.el = 0; const p = $("#player"); if (p) p.innerHTML = playerH(); document.querySelectorAll(".sc").forEach((x, i) => x.classList.toggle("on", i === VM.idx)); }
-  else if (a === "vcopy" && VM.data) copy(VM.data.title + "\n\n" + VM.data.scenes.map((s, i) => `${i + 1}. ${s.title} (${s.seconds}s, ${s.camera})\n   ${s.visual}\n   "${s.narration}"`).join("\n"));
+  else if (a === "vcopy" && VM.data) copy(videoPackText());
+  else if (a === "vmeta" && VM.data) copy(`${VM.data.title}\n\n${VM.data.description}\n\nTags: ${(VM.data.tags || []).join(", ")}`);
+  else if (a === "vmd" && VM.data) dl(`nexa-video-plan-${slug(VM.data.title)}.md`, new Blob([videoPackText()], { type: "text/markdown" }));
+  else if (a === "vsrt" && VM.data) dl(`nexa-subtitles-${slug(VM.data.title)}.srt`, new Blob([videoSrt()], { type: "application/x-subrip;charset=utf-8" }));
   else if (a === "cpcode") copy(b.closest(".code").querySelector("code").textContent);
   else if (a === "copy") { if (d.i === "tool") copy(currentOut(view)); else { const c = chat(); if (c) copy(c.msgs[+d.i].content); } }
   else if (a === "regen") { const c = chat(); if (!c || busy) return; const eng = chatEngine(); if (eng === "none" || eng === "nolocal") return toast(OFFMSG); c.msgs[c.msgs.length - 1] = { role: "assistant", content: "" }; render(); runChat(c); }
