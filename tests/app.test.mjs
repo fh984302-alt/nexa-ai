@@ -25,7 +25,7 @@ assert.ok(app.includes("data-a=\"vmd\""), "Production plan export action missing
 assert.ok(app.includes("data-a=\"vsrt\""), "Subtitle export action missing");
 assert.ok(app.includes("https://studio.youtube.com/"), "YouTube Studio link missing");
 assert.ok(app.includes("if (!S.localReady) return toast(\"Set up the free on-device AI first.\");"), "PDF analysis must require the local model");
-assert.ok(worker.includes('const V = "nexa-v9"'), "Service worker cache version must be bumped for this release");
+assert.ok(worker.includes('const V = "nexa-v10"'), "Service worker cache version must be bumped for this release");
 assert.ok(config.includes("worker-src 'self' blob: https://cdn.jsdelivr.net;"), "PDF.js worker CDN must be allowed by CSP");
 
 console.log("Nexa AI app feature and local-processing checks passed.");
