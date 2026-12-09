@@ -13,7 +13,7 @@ export default async (request) => {
   })).filter((m) => m.parts[0].text.trim());
   if (!contents.length) return new Response("Please send a message.", { status: 400, headers });
   const systemInstruction = "You are Nexa AI, a helpful, accurate assistant. Reply in the same language as the user, including Roman Urdu or Urdu when appropriate. Explain clearly, help with study, writing, coding and everyday questions. Never invent facts; say when unsure.";
-  const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+  const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({ system_instruction: { parts: [{ text: systemInstruction }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 2048 } })
