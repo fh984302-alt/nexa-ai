@@ -1,6 +1,6 @@
 /* Nexa AI service worker: supports both root hosting and GitHub project pages. */
 const BASE = new URL("./", self.location.href).pathname;
-const V = "nexa-v10";
+const V = "nexa-v11";
 const SHELL = ["", "index.html", "style.css", "app.js", "js/icons.js", "js/md.js", "js/store.js", "js/offline.js", "js/visual.js", "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"].map((p) => BASE + p);
 const RUNTIME = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
 
@@ -22,7 +22,12 @@ self.addEventListener("fetch", (e) => {
   }
   e.respondWith(caches.open(V).then(async (c) => {
     const hit = await c.match(r);
-    const net = fetch(r).then((res) => { if (res.ok || res.type === "opaque") c.put(r, res.clone()); return res; }).catch(() => hit);
-    return hit || net;
+    // App files are network-first so a deployed fix is not hidden behind a stale shell.
+    if (u.origin === location.origin) {
+      try { const res = await fetch(r); if (res.ok) await c.put(r, res.clone()); return res; }
+      catch { if (hit) return hit; throw new Error("Offline and no cached copy is available."); }
+    }
+    if (hit) return hit;
+    const res = await fetch(r); if (res.ok || res.type === "opaque") await c.put(r, res.clone()); return res;
   }));
 });
