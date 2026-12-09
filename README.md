@@ -7,7 +7,7 @@ A free, private AI app that runs **on the user's own device**. No API keys, no s
 ## What it does
 - **AI chat** and **Writing, Code, Study, Summarizer, Translator and Idea tools**, using a small local AI model (WebLLM, in the browser).
 - **PDF assistant**: extracts selectable text from up to 30 pages / 12,000 characters and analyzes it with local AI. Scanned-image OCR is not included.
-- **Video storyboard**: creates a scene-by-scene plan with narration and a simple animated preview; it does not render a video file.
+- **Video Studio**: creates a scene-by-scene production plan with narration, YouTube title/description/tags, a storyboard export and `.srt` subtitles. Includes a simple animated preview; it does not render a video file or directly publish to YouTube. Open YouTube Studio to upload a finished video manually.
 - **Image prompt studio**: creates and saves detailed prompts locally; actual image-file generation is not connected in this free release.
 - **Notes visualizer**: paste notes, get a mind map, key points, flashcards and keywords (no AI needed). Export the map as .svg or .png.
 - **Library**: saved texts and chats, with search. Everything stays on the device.
