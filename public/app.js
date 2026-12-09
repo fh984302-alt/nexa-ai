@@ -96,7 +96,7 @@ const NV = { text: "", tab: "map" };
 const KEY = "nexa.v5";
 const DEFAULT_LOCAL_MODEL = "cpu:onnx-community/SmolLM2-360M-ONNX";
 let S = { theme: "system", name: "", role: "", style: "balanced", engine: "auto", localModel: "", localReady: false, chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
-try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v4") || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
 for (const k of ["acts", "chats"]) if (!Array.isArray(S[k])) S[k] = [];
 S.ip = Object.assign({ style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true }, S.ip);
 if (!ISTYLES.includes(S.ip.style)) S.ip.style = "Realistic";
@@ -599,8 +599,8 @@ async function laGet(id) {
     LA.err = /fetch|network|load failed/i.test(raw)
       ? "Download/network error. Check Wi-Fi, disable data saver for this site, then retry. Details: " + raw
       : /memory|alloc|gpu|webgpu/i.test(raw)
-        ? "This model needs more memory or compatible graphics. Choose the CPU fallback or a smaller model. Details: " + raw
-        : "The model could not start. Try the CPU fallback, or retry after refreshing. Details: " + raw;
+        ? "The fixed local model could not reserve enough system memory. Close other tabs/apps and retry. Details: " + raw
+        : "The one local model could not start. Retry after refreshing. Details: " + raw;
   }
   if (view === "prefs") laRender(); else render();
 }
