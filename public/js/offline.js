@@ -1,6 +1,6 @@
 // Nexa AI uses exactly one CPU/WASM model. No WebGPU runtime is loaded.
 const TRANSFORMERS = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm";
-const CPU_MODEL = "cpu:onnx-community/SmolLM2-360M-ONNX";
+const CPU_MODEL = "cpu:onnx-community/SmolLM2-360M-Instruct-ONNX";
 const STOP = new Set(
   "a an the and or but if then else of to in on at by for with from as is are was were be been being it its this that these those i you he she we they them his her our your their not no so than too very can could should would will just also into about over more most some any each other such only own same have has had do does did there here what which who whom when where why how all both few many much".split(" ")
 );
@@ -27,14 +27,14 @@ let transformersLib=null, engine=null, engineId="";
 export const hasWebGPU=()=>false;
 async function loadTransformers(){ if(!transformersLib) transformersLib=await import(/* @vite-ignore */ TRANSFORMERS); return transformersLib; }
 export async function listModels(){
-  return [{id:CPU_MODEL,label:"Nexa AI",vramMB:0,kind:"cpu",detail:"One-time download (~386 MB). CPU/WASM only; no WebGPU or graphics extensions."}];
+  return [{id:CPU_MODEL,label:"Nexa AI",vramMB:0,kind:"cpu",detail:"Compact instruction-tuned model. One-time download; CPU/WASM only."}];
 }
 export async function ensureEngine(id=CPU_MODEL,onProgress=()=>{}){
   if(id!==CPU_MODEL) throw new Error("Nexa AI supports one fixed local model.");
   if(engine&&engineId===CPU_MODEL) return engine;
   engine=null; engineId="";
   const L=await loadTransformers();
-  engine=await L.pipeline("text-generation","onnx-community/SmolLM2-360M-ONNX",{
+  engine=await L.pipeline("text-generation","onnx-community/SmolLM2-360M-Instruct-ONNX",{
     dtype:"q4",
     device:"wasm",
     progress_callback:(p)=>onProgress({progress:Number(p.progress)||0,text:p.file?("Downloading "+p.file):"Preparing Nexa AI…"})
@@ -47,14 +47,14 @@ export async function localChat(messages,onText,signal,system,maxTokens=700,temp
   // SmolLM2-360M-ONNX is a base completion model whose tokenizer has no
   // chat_template. Use a plain-text transcript instead of apply_chat_template.
   const transcript=[
-    "You are Nexa AI, a helpful assistant. Answer clearly and accurately.",
+    "You are Nexa AI, a helpful assistant. Follow the user request. Answer clearly and accurately. If the user says only hello, greet them briefly and ask how you can help.",
     system ? "Additional instructions: " + system : "",
     ...messages.map((m)=>String(m.role||"user").toLowerCase()==="assistant"
       ? "Assistant: " + String(m.content||"")
       : "User: " + String(m.content||"")),
     "Assistant:"
   ].filter(Boolean).join("\n");
-  const result=await engine(transcript,{max_new_tokens:Math.min(maxTokens,384),do_sample:temperature>0,temperature,return_full_text:false});
+  const result=await engine(transcript,{max_new_tokens:Math.min(maxTokens,160),do_sample:false,temperature:0.1,return_full_text:false});
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
   const item=result&&result[0]&&result[0].generated_text;
   const answer=String(item||"").trim();
