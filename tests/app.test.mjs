@@ -14,9 +14,13 @@ for (const view of ["V.image =", "V.video =", "V.pdf ="]) {
 assert.ok(app.includes("async function runImagePrompt()"), "Local image prompt action missing");
 assert.ok(app.includes("async function extractPdfText(file)"), "Local PDF text extraction missing");
 assert.ok(app.includes("pdfjs-dist@4.10.38"), "PDF.js parser is not configured");
-assert.ok(app.includes("const r = await localStream([{ role: \"user\", content: prompt }], () => {}, () => {}, TOOLSYS, 1200, 0.35);"), "Video storyboard must use local AI");
+assert.ok(app.includes("const r = await localStream([{ role: \"user\", content: prompt }], () => {}, () => {}, TOOLSYS, 1600, 0.35);"), "Video production plan must use local AI");
+assert.ok(app.includes("function videoSrt()"), "Subtitle export helper missing");
+assert.ok(app.includes("data-a=\"vmd\""), "Production plan export action missing");
+assert.ok(app.includes("data-a=\"vsrt\""), "Subtitle export action missing");
+assert.ok(app.includes("https://studio.youtube.com/"), "YouTube Studio link missing");
 assert.ok(app.includes("if (!S.localReady) return toast(\"Set up the free on-device AI first.\");"), "PDF analysis must require the local model");
-assert.ok(worker.includes('const V = "nexa-v5"'), "Service worker cache version must be bumped for this release");
+assert.ok(worker.includes('const V = "nexa-v6"'), "Service worker cache version must be bumped for this release");
 assert.ok(config.includes("worker-src 'self' blob: https://cdn.jsdelivr.net;"), "PDF.js worker CDN must be allowed by CSP");
 
 console.log("Nexa AI app feature and local-processing checks passed.");
