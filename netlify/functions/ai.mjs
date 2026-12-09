@@ -89,7 +89,7 @@ export default async (req) => {
 
   let up;
   try {
-    up = await fetch("https://api.anthropic.com/v1/messages", {
+    up = await fetch((process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, "") + "/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({ model, max_tokens: cfg.max, system: (cfg.sys + " " + hint).trim(), messages, stream: true }),
