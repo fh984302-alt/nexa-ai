@@ -12,13 +12,13 @@ const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 const mb = (n) => (n / 1048576).toFixed(n > 1048576 * 10 ? 0 : 1) + " MB";
 
 /* ---------- Features, shown in the menu and on the dashboard ---------- */
-// net: "net" needs internet, "both" works online and offline (with local AI), "off" works offline
+// AI features use the optional on-device model; Notes Visualizer uses local text processing.
 const FEAT = {
   home: { i: "dash", t: "Dashboard", net: "off" },
   chat: { i: "chat", t: "AI chat", d: "Ask questions, learn, write and code with an AI assistant.", net: "ai" },
   image: { i: "image", t: "Image prompt studio", d: "Create detailed prompts for image tools. Image generation is not connected in this free release.", net: "ai" },
   video: { i: "video", t: "Video storyboard", d: "Turn an idea into a scene-by-scene storyboard with narration.", net: "ai" },
-  pdf: { i: "file", t: "PDF assistant", d: "Extract selectable PDF text, then summarize it or ask questions with cloud AI or the optional offline model.", net: "ai" },
+  pdf: { i: "file", t: "PDF assistant", d: "Extract selectable PDF text, then summarize it or ask questions with the on-device model.", net: "ai" },
   write: { i: "pen", t: "Writing assistant", d: "Essays, emails, CVs, captions, stories and more.", net: "ai" },
   code: { i: "code", t: "Coding assistant", d: "Write, explain, debug and refactor code.", net: "ai" },
   study: { i: "book", t: "Study assistant", d: "Explain topics, quiz yourself, plan revision.", net: "ai" },
@@ -31,7 +31,7 @@ const FEAT = {
   prefs: { i: "set", t: "Profile and settings", net: "off" },
 };
 const GROUPS = [["", ["home"]], ["Create", ["chat", "image", "video"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
-const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Cloud AI requires the secure Netlify setup; optional offline AI is available.">${ic("cloud")}Cloud AI · setup required</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
+const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Download the optional model once; prompts are processed on this device.">${ic("cpu")}On-device AI</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
 
 /* ---------- Text tools that share one layout ---------- */
 const WF = {
@@ -63,7 +63,7 @@ const STU = {
     build: (o, v) => { const m = { "Explain simply": "Explain the topic with a plain definition, a real-life example and 3 key points.", "Quiz me": "Write 5 multiple-choice questions with 4 options each, then an answer key with one-line reasons.", "Make flashcards": 'Make 8 flashcards as "Q:" and "A:" pairs.', "Study plan": "Make a 5-day study plan with a daily goal and a short activity list.", "Summarize notes": "Summarize the notes: one-sentence overview, then 4 to 6 key points." }; return `You are a patient tutor for a ${o.level.toLowerCase()} learner. ${m[o.mode]}\n\n${v}`; } },
   sum: { run: "Summarize", ph: "Paste the text you want summarized…",
     opts: [["len", "Length", ["Short", "Medium", "Detailed"]], ["fmt", "Format", ["Key points", "Short paragraph", "TL;DR plus key points"]]],
-    ex: [], note: "Uses cloud AI when configured; the optional offline model is available as a fallback.",
+    ex: [], note: "Uses the optional on-device model; Notes Visualizer itself works without a model.",
     build: (o, v) => `Summarize the text below. Length: ${o.len.toLowerCase()}. Format: ${o.fmt}. Keep the original language. Do not add facts that are not in the text.\n\n${v}` },
   tr: { run: "Translate", ph: "Type or paste the text to translate. The language is detected for you.",
     opts: [["to", "Translate to", LANGS], ["tone", "Style", ["Natural", "Formal", "Casual"]]],
@@ -125,80 +125,30 @@ function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("o
 function theme() { const r = document.documentElement; S.theme === "system" ? r.removeAttribute("data-theme") : (r.dataset.theme = S.theme); }
 const isDark = () => S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme:dark)").matches);
 const initials = () => (S.name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("") || "N").toUpperCase();
-const OFFMSG = "You are offline. Downloading the AI model needs internet. Once it is on your device, Nexa AI works offline.";
+const OFFMSG = "Download the optional offline AI model once while connected. After it is cached, Nexa AI can run without internet.";
 
-/* ---------- Talking to the backend ---------- */
-const svcNote = () => (S.localReady ? "" : setupCardH());
-const ERRMARK = "\n[[nexa-error]]";
-function friendly(e) {
-  if (e && e.name === "AbortError") return "Stopped";
-  if (e instanceof TypeError) return navigator.onLine ? "Could not reach the server. Try again in a moment." : "You are offline. This feature needs internet.";
-  return (e && e.message) || "Something went wrong. Try again.";
-}
-async function ask(mode, messages, onText, signal, extra = {}) {
-  if (!navigator.onLine) throw new Error("You are offline. This feature needs internet.");
-  const res = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, style: S.style, messages, ...extra }), signal });
-  if (!res.ok) {
-    let m = "";
-    try {
-      const raw = await res.text();
-      try { const j = JSON.parse(raw); m = j.error || j.message || raw; }
-      catch { m = raw.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 260); }
-    } catch { /* response body unavailable */ }
-    if (res.status === 404 || /Page not found|There isn't a GitHub Pages site/i.test(m)) {
-      throw new Error("Nexa AI's cloud backend is not connected to this GitHub Pages address. Gemini is already prepared in the app, but it only works after Nexa AI is deployed on Netlify and GEMINI_API_KEY is added there.");
-    }
-    throw new Error(m || (res.status === 413 ? "That file is too large. Use a PDF under 4 MB." : `AI server error (${res.status}). Please try again.`));
-  }
-  const rd = res.body.getReader(), dec = new TextDecoder();
-  let out = "";
-  for (;;) {
-    const { done, value } = await rd.read();
-    if (done) break;
-    out += dec.decode(value, { stream: true });
-    const i = out.indexOf(ERRMARK);
-    if (i >= 0) { const er = new Error("The AI stopped part way. Try again."); er.partial = out.slice(0, i); throw er; }
-    onText(out);
-  }
-  return out + dec.decode();
-}
-async function stream(mode, messages, onText, extra) {
-  busy = true; ctl = new AbortController();
-  let out = "", err = "";
-  try { out = await ask(mode, messages, (t) => { out = t; onText(t); }, ctl.signal, extra); }
-  catch (e) { if (e.partial) out = e.partial; if (!ctl.signal.aborted) err = friendly(e); }
-  busy = false; ctl = null;
-  return { out, err };
-}
-const TOOLSYS = "You are Nexa AI, a helpful assistant. Do exactly what the request asks and reply with only the result. Follow the language the request asks for; otherwise reply in the language the user wrote in (English, Urdu or Roman Urdu). Be accurate, keep it clear and well organised, and do not invent facts.";
-const LOCALSYS = "You are Nexa AI running offline on the user's own device. Be brief, honest and plain. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are not sure. Put code in fenced blocks.";
+/* ---------- On-device AI ---------- */
+const TOOLSYS = "You are Nexa AI, a helpful assistant. Follow the user's requested language (English, Urdu or Roman Urdu). Be accurate, clear and organised. Do not invent facts; say when you are unsure.";
+const LOCALSYS = "You are Nexa AI running on this device. Be helpful, clear and honest. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are unsure. Put code in fenced blocks.";
 async function localStream(input, onText, status, sys = LOCALSYS, max = 700, temp = 0.7) {
   busy = true; ctl = new AbortController();
   let out = "", err = "";
   try {
-    await off.ensureEngine(S.localModel, (p) => status(`Loading offline AI… ${Math.round(p.progress * 100)}%`));
+    await off.ensureEngine(S.localModel, (p) => status(`Loading on-device AI… ${Math.round(p.progress * 100)}%`));
     status("");
     out = await off.localChat(input, (t) => { out = t; onText(t); }, ctl.signal, sys, max, temp);
-  } catch (e) { if (!ctl.signal.aborted) err = (e && e.message) || "The offline AI could not run on this device."; }
+  } catch (e) { if (!ctl.signal.aborted) err = (e && e.message) || "The on-device AI could not run on this device."; }
   busy = false; ctl = null;
   return { out, err };
 }
-async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3, mode = "tool") {
-  if (navigator.onLine) {
-    const cloud = await stream(mode, messages, onText);
-    if (!cloud.err || cloud.err === "Stopped") return { ...cloud, via: "cloud" };
-    if (!(S.localReady && S.localModel === DEFAULT_LOCAL_MODEL)) return { ...cloud, via: "cloud" };
-    status("Cloud AI is unavailable. Trying the optional offline model…");
+async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3) {
+  if (!(S.localReady && S.localModel === DEFAULT_LOCAL_MODEL)) {
+    return { out: "", err: OFFMSG, via: "none" };
   }
-  if (S.localReady && S.localModel === DEFAULT_LOCAL_MODEL) {
-    const local = await localStream(messages.slice(-8), onText, status, sys, max, temp);
-    return { ...local, via: "local" };
-  }
-  return { out: "", err: navigator.onLine
-    ? "Cloud AI is not connected yet. Nexa AI must be deployed on Netlify with GEMINI_API_KEY configured. You can also set up the optional offline model in Settings."
-    : OFFMSG, via: "none" };
+  const local = await localStream(messages.slice(-8), onText, status, sys, max, temp);
+  return { ...local, via: "local" };
 }
-function chatEngine() { return navigator.onLine ? "cloud" : (S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"); }
+function chatEngine() { return S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"; }
 
 /* ---------- Layout pieces ---------- */
 function side() {
@@ -243,17 +193,17 @@ const V = {
   home() {
     const h = new Date().getHours(), g = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", n = S.chats.reduce((a, c) => a + c.msgs.length, 0), w = week(), mx = Math.max(1, ...w.map((x) => x.n));
     const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
-    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, write, study and plan with cloud AI when configured, plus an optional offline model.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
+    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Download the optional on-device model once, then chat, write, study and plan without a cloud account.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
-    <div class="card modecard"><div><b>${S.localReady ? "Offline fallback is ready" : "AI connection status"}</b><div class="mut">Cloud AI tools require a Netlify deployment and a Gemini API key stored securely on the server. A small optional offline model is available for basic use.</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
+    <div class="card modecard"><div><b>${S.localReady ? "On-device AI is ready" : "Set up on-device AI"}</b><div class="mut">Download the small CPU-based model once while connected. Prompts stay in this browser and are processed on this device; no cloud AI key or paid API is required.</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
     <h2>Tools</h2><div class="grid">${ids.map((id, k) => `<button class="card" style="--i:${k}" data-a="nav" data-v="${id}"><div class="ico">${ic(FEAT[id].i)}</div><b>${FEAT[id].t}</b><div class="mut">${FEAT[id].d}</div><div class="cardfoot">${bdg(FEAT[id].net)}<span class="go">Open ${ic("arrow")}</span></div></button>`).join("")}</div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div><h2 style="margin-top:10px">Recent activity</h2>${S.acts.slice(0, 5).map(actRow).join("") || noact()}${S.acts.length ? `<button class="btn s" data-a="nav" data-v="history">View all activity</button>` : ""}</div>
     <div><h2 style="margin-top:10px">Last 7 days</h2><div class="card"><div class="wk" role="img" aria-label="Activity per day over the last 7 days: ${w.map((x) => x.l + " " + x.n).join(", ")}">${w.map((x) => `<div><b>${x.n}</b><i class="${x.n ? "" : "z"}" style="height:${x.n ? Math.max(8, (x.n / mx) * 80) : 4}px"></i><span>${x.l}</span></div>`).join("")}</div></div></div></div>`;
   },
   chat() {
     const c = chat(), ms = c ? c.msgs : [], eng = chatEngine();
-    const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Cloud AI</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}Local AI · free · on your device</span>` : "";
-    const blocked = eng === "nolocal" ? "You are offline. Download the optional Nexa AI model in Settings to use chat offline." : "";
+    const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Cloud AI</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}On-device AI</span>` : "";
+    const blocked = eng === "nolocal" ? "Download the optional Nexa AI model in Settings to start chatting." : "";
     return `<div class="chatw">${ms.length ? `<div class="chead"><b>${esc(c.title)}</b><div class="bar"><button class="btn s sm" data-a="export">${ic("dl")}<span>Export</span></button><button class="btn s sm" data-a="newchat">${ic("plus")}<span>New chat</span></button><button class="btn sm ${sureChat ? "d" : "s"}" data-a="clearchat">${ic("trash")}<span>${sureChat ? "Tap again to clear" : "Clear conversation"}</span></button></div></div>` : ""}
     <div id="msgs" class="msgs">${ms.length ? ms.map((m, i) => msgH(m, i, ms)).join("") : `<div class="cta">${CHAT_ILL}<h1>How can I help?</h1><p class="mut" style="margin:0">Ask a question, get a draft or work through a problem.</p>${blocked ? "" : `<div class="chips" style="justify-content:center">${["Explain quantum computing simply", "Draft a polite follow-up email", "Plan a 3-day study schedule"].map((t) => `<button class="chip" data-a="chip" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>`}</div>`}</div>
     ${blocked ? `<div class="warn">${blocked}</div>${setupCardH()}` : ""}
@@ -280,7 +230,7 @@ const V = {
     <h2>Free offline AI (beta)</h2><div class="card" id="laBox">${laH()}</div>
     <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
     <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
-    <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. When cloud AI is enabled, the messages or document text you submit are sent securely to Gemini through the app's server-side Netlify function. The optional offline model processes prompts on this device.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
+    <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. AI prompts are processed by the optional on-device model. Nexa AI does not send prompts to a cloud AI provider.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
   },
 };
 function studio(id) {
@@ -333,7 +283,7 @@ V.video = () => `<div class="studio wide">${head("video")}
   ${VM.data ? `<div class="card" style="margin:14px 0"><h2 style="margin-top:0">${esc(VM.data.title)}</h2><b>Opening hook</b><p class="mut">${esc(VM.data.hook || "")}</p><b>YouTube description</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.description || "")}</p><b>Suggested tags</b><p class="mut">${esc((VM.data.tags || []).join(" · "))}</p><b>Thumbnail image prompt</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.thumbnailPrompt || "")}</p><b>Music & sound design</b><p class="mut">${esc(VM.data.music || "")}</p><b>Closing call to action</b><p class="mut">${esc(VM.data.cta || "")}</p><div class="bar"><button class="btn s" data-a="vmeta">${ic("copy")}Copy YouTube details</button><button class="btn s" data-a="vthumb">${ic("copy")}Copy thumbnail prompt</button><button class="btn s" data-a="vnarr">${ic("copy")}Copy narration</button><button class="btn s" data-a="vmd">${ic("dl")}Download full production pack</button><button class="btn s" data-a="vshots">${ic("dl")}Download shot list</button><button class="btn s" data-a="vsrt">${ic("dl")}Download subtitles (.srt)</button><a class="btn s" href="https://studio.youtube.com/" target="_blank" rel="noopener">Open YouTube Studio manually</a></div></div><div id="player">${playerH()}</div><h2>Scene-by-scene production plan</h2><div class="card">${VM.data.scenes.map((x, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(x.title)}</b><div class="mut">${esc(x.visual)}</div><small>${esc(x.camera)} · ${x.seconds}s</small><div class="mut" style="white-space:normal;margin-top:5px">On-screen: ${esc(x.onscreen)}<br>Transition: ${esc(x.transition)}<br>Assets: ${esc(x.assets)}<br>Voice-over: ${esc(x.narration)}</div></span></button>`).join("")}</div>` : ""}
 </div>`;
 V.pdf = () => `<div class="studio wide">${head("pdf")}
-  <p class="note">Choose a text-based PDF up to 4 MB. Nexa extracts the first 30 pages (up to 12,000 characters), then asks cloud AI or your optional offline model to analyze them. Scanned-image PDFs need OCR, which is not included.</p>
+  <p class="note">Choose a text-based PDF up to 4 MB. Nexa extracts the first 30 pages (up to 12,000 characters), then analyzes them with the optional on-device model. Scanned-image PDFs need OCR, which is not included.</p>
   <label>Choose PDF<input id="pdff" type="file" accept="application/pdf,.pdf"></label>
   ${PDF.file ? `<div class="card"><b>${esc(PDF.file.name)}</b><div class="mut">${mb(PDF.file.size)} selected</div></div>` : ""}
   <label>What should Nexa do?<select id="pdft">${Object.keys(PDFT).map((x) => `<option value="${esc(x)}"${PDF.task === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
@@ -361,10 +311,10 @@ function libH() {
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
 function laH() {
   const ready = S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
-  const intro = `<p class="mut" style="margin-top:0">Optional offline mode: download one small model (~386 MB) once. It runs on CPU/WASM and may be slow or less capable than cloud AI. Cloud AI needs the app's secure Netlify setup.</p>`;
-  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Offline model downloaded on this device.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
+  const intro = `<p class="mut" style="margin-top:0">Download the on-device model (~386 MB) once while connected. It runs on CPU/WASM, so responses may be slow and less capable than hosted AI. After download, it can run without internet.</p>`;
+  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} On-device model downloaded and ready.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
   if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Downloading the one Nexa AI model…")} Keep this tab open.</p>`;
-  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download optional offline model"}</button></div><p class="note">This is a small experimental fallback, not a ChatGPT replacement. It runs through CPU/WASM, not the graphics processor.</p>`;
+  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download on-device AI model"}</button></div><p class="note">This is a compact local model, not a ChatGPT replacement. It runs through CPU/WASM, not the graphics processor.</p>`;
 }
 function playerH() {
   const d = VM.data; if (!d) return "";
