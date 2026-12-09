@@ -6,25 +6,25 @@ const TRANSFORMERS = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8
 const CPU_MODEL = "cpu:onnx-community/SmolLM2-360M-ONNX";
 const PREFER = [
   { re: /^SmolLM2-360M-Instruct-q4f16_1/, label: "SmolLM2 360M (WebGPU)" },
-  { re: /^Qwen2\\.5-0\\.5B-Instruct-q4f16_1/, label: "Qwen2.5 0.5B (WebGPU)" },
-  { re: /^Llama-3\\.2-1B-Instruct-q4f16_1/, label: "Llama 3.2 1B (WebGPU)" },
-  { re: /^Qwen2\\.5-1\\.5B-Instruct-q4f16_1/, label: "Qwen2.5 1.5B (WebGPU)" },
+  { re: /^Qwen2\.5-0\.5B-Instruct-q4f16_1/, label: "Qwen2.5 0.5B (WebGPU)" },
+  { re: /^Llama-3\.2-1B-Instruct-q4f16_1/, label: "Llama 3.2 1B (WebGPU)" },
+  { re: /^Qwen2\.5-1\.5B-Instruct-q4f16_1/, label: "Qwen2.5 1.5B (WebGPU)" },
   { re: /^gemma-2-2b-it-q4f16_1/, label: "Gemma 2 2B (WebGPU)" },
 ];
 const STOP = new Set(
   "a an the and or but if then else of to in on at by for with from as is are was were be been being it its this that these those i you he she we they them his her our your their not no so than too very can could should would will just also into about over more most some any each other such only own same have has had do does did there here what which who whom when where why how all both few many much".split(" ")
 );
-const words = (t) => t.toLowerCase().match(/[\\p{L}\\p{N}']+/gu) || [];
+const words = (t) => t.toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
 
 export function sentences(text) {
-  const t = String(text).replace(/\\s+/g, " ").trim();
-  return (t.match(/[^.!?۔؟]+[.!?۔؟]+["')\\]]*|[^.!?۔؟]+$/g) || []).map((s) => s.trim()).filter(Boolean);
+  const t = String(text).replace(/\s+/g, " ").trim();
+  return (t.match(/[^.!?۔؟]+[.!?۔؟]+["')\]]*|[^.!?۔؟]+$/g) || []).map((s) => s.trim()).filter(Boolean);
 }
 export function stats(text) {
   const w = words(text), freq = new Map();
-  for (const x of w) if (x.length > 2 && !STOP.has(x) && !/^\\d+$/.test(x)) freq.set(x, (freq.get(x) || 0) + 1);
+  for (const x of w) if (x.length > 2 && !STOP.has(x) && !/^\d+$/.test(x)) freq.set(x, (freq.get(x) || 0) + 1);
   const top = [...freq.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,8);
-  return { words:w.length, chars:text.length, charsNoSpaces:text.replace(/\\s/g,"").length, sentences:sentences(text).length, paragraphs:text.split(/\\n\\s*\\n/).filter(p=>p.trim()).length, readMin:w.length/200, speakMin:w.length/130, top };
+  return { words:w.length, chars:text.length, charsNoSpaces:text.replace(/\s/g,"").length, sentences:sentences(text).length, paragraphs:text.split(/\n\s*\n/).filter(p=>p.trim()).length, readMin:w.length/200, speakMin:w.length/130, top };
 }
 export function basicSummary(text,n=3) {
   const S=sentences(text); if(S.length<=n) return S;
