@@ -2,7 +2,7 @@
 import { ic, logo, HERO_ILL, CHAT_ILL, EMPTY_ILL, IMG_ILL } from "./js/icons.js";
 import { esc, md, DOTS } from "./js/md.js";
 import * as db from "./js/store.js";
-import * as off from "./js/offline.js?v=14";
+import * as off from "./js/offline.js?v=15";
 import * as vis from "./js/visual.js";
 
 const $ = (s) => document.querySelector(s);
@@ -130,11 +130,11 @@ const OFFMSG = "Download the optional offline AI model once while connected. Aft
 /* ---------- On-device AI ---------- */
 const TOOLSYS = "You are Nexa AI, a helpful assistant. Follow the user's requested language (English, Urdu or Roman Urdu). Be accurate, clear and organised. Do not invent facts; say when you are unsure.";
 const LOCALSYS = "You are Nexa AI running on this device. Be helpful, clear and honest. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are unsure. Put code in fenced blocks.";
-async function localStream(input, onText, status, sys = LOCALSYS, max = 700, temp = 0.7) {
+async function localStream(input, onText, status, sys = LOCALSYS, max = 160, temp = 0.2) {
   busy = true; ctl = new AbortController();
   let out = "", err = "";
   try {
-    await off.ensureEngine(S.localModel, (p) => status(`Loading on-device AI… ${Math.round(p.progress * 100)}%`));
+    await off.ensureEngine(S.localModel, (p) => status(`Loading on-device AI… ${Math.round(Math.min(1, Math.max(0, Number(p.progress) || 0)) * 100)}%`));
     status("");
     out = await off.localChat(input, (t) => { out = t; onText(t); }, ctl.signal, sys, max, temp);
   } catch (e) { if (!ctl.signal.aborted) err = (e && e.message) || "The on-device AI could not run on this device."; }
@@ -311,7 +311,7 @@ function libH() {
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
 function laH() {
   const ready = S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
-  const intro = `<p class="mut" style="margin-top:0">Download the on-device model (~386 MB) once while connected. It runs on CPU/WASM, so responses may be slow and less capable than hosted AI. After download, it can run without internet.</p>`;
+  const intro = `<p class="mut" style="margin-top:0">Download the compact instruction model once while connected. It runs on CPU/WASM; first load can take a few minutes and answers are shorter than hosted AI. After download, it can run without internet.</p>`;
   if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} On-device model downloaded and ready.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
   if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Downloading the one Nexa AI model…")} Keep this tab open.</p>`;
   return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download on-device AI model"}</button></div><p class="note">This is a compact local model, not a ChatGPT replacement. It runs through CPU/WASM, not the graphics processor.</p>`;
@@ -355,7 +355,7 @@ async function runChat(c) {
   const a = c.msgs[c.msgs.length - 1], input = c.msgs.slice(0, -1).filter((m) => m.content && !m.error).map((m) => ({ role: m.role, content: m.content }));
   const upd = (t) => { a.content = t; a.status = ""; if (view === "chat" && cur === c.id) paint(a); };
   const stat = (s) => { a.status = s; if (view === "chat" && cur === c.id) paint(a); };
-  const r = await assistantRequest(input, upd, stat, LOCALSYS, 700, 0.7, "chat");
+  const r = await assistantRequest(input, upd, stat, LOCALSYS, 128, 0.15, "chat");
   a.content = r.out; a.via = r.via; a.status = ""; if (r.err) a.error = r.err; if (!a.content && !a.error) c.msgs.pop();
   save(); if (view === "chat" && cur === c.id) render();
 }
