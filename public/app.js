@@ -94,7 +94,7 @@ const NV = { text: "", tab: "map" };
 
 /* ---------- Saved settings and data ---------- */
 const KEY = "nexa.v5";
-const DEFAULT_LOCAL_MODEL = "cpu:onnx-community/SmolLM2-360M-ONNX";
+const DEFAULT_LOCAL_MODEL = "cpu:onnx-community/SmolLM2-360M-Instruct-ONNX";
 let S = { theme: "system", name: "", role: "", style: "balanced", engine: "auto", localModel: "", localReady: false, chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v4") || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
 for (const k of ["acts", "chats"]) if (!Array.isArray(S[k])) S[k] = [];
