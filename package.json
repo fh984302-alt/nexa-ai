@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Nexa AI: private on-device assistant, PDF analysis, storyboards and image prompts.",
+  "description": "Nexa AI: Gemini-powered assistant, optional offline AI, PDF analysis, storyboards and image prompts.",
   "scripts": {
     "test": "node --check public/app.js && node --check netlify/functions/ai.mjs && node tests/offline.test.mjs && node tests/visual.test.mjs && node tests/app.test.mjs && node tests/ai.test.mjs"
   },
