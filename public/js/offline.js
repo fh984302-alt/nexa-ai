@@ -44,11 +44,20 @@ export async function ensureEngine(id=CPU_MODEL,onProgress=()=>{}){
 export async function localChat(messages,onText,signal,system,maxTokens=700,temperature=0.7){
   if(!engine) throw new Error("The offline AI is not loaded.");
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
-  const conversation=[{role:"system",content:system},...messages];
-  const result=await engine(conversation,{max_new_tokens:Math.min(maxTokens,384),do_sample:temperature>0,temperature,return_full_text:false});
+  // SmolLM2-360M-ONNX is a base completion model whose tokenizer has no
+  // chat_template. Use a plain-text transcript instead of apply_chat_template.
+  const transcript=[
+    "You are Nexa AI, a helpful assistant. Answer clearly and accurately.",
+    system ? "Additional instructions: " + system : "",
+    ...messages.map((m)=>String(m.role||"user").toLowerCase()==="assistant"
+      ? "Assistant: " + String(m.content||"")
+      : "User: " + String(m.content||"")),
+    "Assistant:"
+  ].filter(Boolean).join("\\n");
+  const result=await engine(transcript,{max_new_tokens:Math.min(maxTokens,384),do_sample:temperature>0,temperature,return_full_text:false});
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
   const item=result&&result[0]&&result[0].generated_text;
-  const answer=Array.isArray(item)?(item[item.length-1]?.content||""):String(item||"");
+  const answer=String(item||"").trim();
   onText(answer); return answer;
 }
 export async function removeModel(id){
