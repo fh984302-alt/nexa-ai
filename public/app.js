@@ -378,14 +378,49 @@ function saveText(id) {
   const it = { id: uid(), kind: "text", tool: id, title, body, ts: Date.now() };
   db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full."));
 }
+let pdfjsPromise = null;
+async function extractPdfText(file) {
+  if (!pdfjsPromise) pdfjsPromise = import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+  const pdfjs = await pdfjsPromise;
+  pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+  const raw = atob(file.b64);
+  const data = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+  const pdf = await pdfjs.getDocument({ data }).promise;
+  const pages = [];
+  const pageLimit = Math.min(pdf.numPages, 30);
+  for (let n = 1; n <= pageLimit; n++) {
+    const page = await pdf.getPage(n);
+    const content = await page.getTextContent();
+    const line = content.items.map((item) => item.str || "").join(" ").replace(/\\s+/g, " ").trim();
+    if (line) pages.push(`Page ${n}: ${line}`);
+  }
+  return { text: pages.join("\\n\\n").slice(0, 12000), totalPages: pdf.numPages, readPages: pageLimit };
+}
 async function runPdf() {
-  if (busy) return; if (!PDF.file) return toast("Choose a PDF first.");
+  if (busy) return;
+  if (!PDF.file) return toast("Choose a PDF first.");
+  if (!S.localReady) return toast("Set up the free on-device AI first.");
   const q = ($("#pdfq") || { value: "" }).value.trim(); PDF.q = q;
   if (PDF.task === "Ask a question" && !q) return toast("Type your question about the PDF.");
-  const instr = PDF.task === "Ask a question" ? q : PDFT[PDF.task] + (q ? ` Also: ${q}` : "");
   PDF.out = ""; PDF.err = ""; render();
-  const r = await stream("pdf", [{ role: "user", content: instr }], (x) => { PDF.out = x; const e = $("#tout"); if (e && view === "pdf") e.innerHTML = md(x); }, { pdf: PDF.file.b64 });
-  PDF.out = r.out; PDF.err = r.err; if (r.out) { S.runs++; log("pdf", `${PDF.file.name}: ${PDF.task}`); } save(); if (view === "pdf") render();
+  try {
+    const extracted = await extractPdfText(PDF.file);
+    if (!extracted.text.trim()) throw new Error("No selectable text was found. Scanned-image PDFs need OCR, which is not included.");
+    const instr = PDF.task === "Ask a question" ? q : PDFT[PDF.task] + (q ? ` Also: ${q}` : "");
+    const prompt = `${instr}\\nUse only the PDF text below. Do not invent facts. Refer to page numbers when possible. The PDF has ${extracted.totalPages} pages; text was extracted from the first ${extracted.readPages} pages.\\n\\n${extracted.text}`;
+    const r = await localStream([{ role: "user", content: prompt }], (x) => {
+      PDF.out = x;
+      const e = $("#tout");
+      if (e && view === "pdf") e.innerHTML = md(x);
+    }, () => {}, TOOLSYS, 1200, 0.25);
+    PDF.out = r.out; PDF.err = r.err;
+    if (r.out) { S.runs++; log("pdf", `${PDF.file.name}: ${PDF.task}`); }
+    else if (!PDF.err) PDF.err = "The local AI returned an empty answer. Try a shorter PDF.";
+  } catch (error) {
+    PDF.err = (error && error.message) || "This PDF could not be read on this device.";
+  }
+  save(); if (view === "pdf") render();
 }
 function takePdf(f) {
   if (!f) return;
@@ -459,12 +494,16 @@ function lbText(it) {
 /* ---------- Video ---------- */
 function parseJ(t) { const m = String(t).match(/\{[\s\S]*\}/); if (!m) return null; try { return JSON.parse(m[0]); } catch { return null; } }
 async function runVideo() {
-  const v = (($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
+  const v = ( ($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
+  if (!S.localReady) { VM.err = "Set up the free on-device AI first."; if (view === "video") render(); return; }
   VM.p = v; VM.err = ""; VM.data = null; vstop(); VM.idx = 0; VM.el = 0; const o = OPT.video; render();
-  const r = await stream("video", [{ role: "user", content: `Plan a ${o.dur} ${o.style.toLowerCase()} video about: ${v}\nReply with only JSON in this shape: {"title":"short title","scenes":[{"title":"","visual":"what we see, one sentence","camera":"shot type or move","narration":"voice-over line","seconds":5}]}\nUse 4 to 6 scenes whose seconds add up to about ${parseInt(o.dur)}.` }], () => {});
+  const prompt = `Plan a ${o.dur} ${o.style.toLowerCase()} video about: ${v}\\nReply with only JSON in this shape: {"title":"short title","scenes":[{"title":"","visual":"what we see, one sentence","camera":"shot type or move","narration":"voice-over line","seconds":5}]}\\nUse 4 to 6 scenes whose seconds add up to about ${parseInt(o.dur)}.`;
+  const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1200, 0.35);
   const j = parseJ(r.out);
   const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((s) => s && s.title).map((s) => ({ title: String(s.title), visual: String(s.visual || ""), camera: String(s.camera || "Medium shot"), narration: String(s.narration || ""), seconds: Math.min(15, Math.max(2, Math.round(Number(s.seconds)) || 5)) })) : [];
-  if (sc.length) { VM.data = { title: String(j.title || "Storyboard"), scenes: sc }; S.runs++; log("video", v); save(); } else if (r.err) VM.err = r.err; else if (r.out) VM.err = "No storyboard came back. Try rephrasing your idea.";
+  if (sc.length) { VM.data = { title: String(j.title || "Storyboard"), scenes: sc }; S.runs++; log("video", v); save(); }
+  else if (r.err) VM.err = r.err;
+  else if (r.out) VM.err = "No storyboard came back. Try rephrasing your idea.";
   if (view === "video") render();
 }
 function vtick() { const d = VM.data; if (!d || view !== "video") { vstop(); return; } VM.el += 0.1; if (VM.el >= d.scenes[VM.idx].seconds) { VM.el = 0; VM.idx++; if (VM.idx >= d.scenes.length) { VM.idx = 0; vstop(); } } const p = $("#player"); if (p) p.innerHTML = playerH(); document.querySelectorAll(".sc").forEach((e, i) => e.classList.toggle("on", i === VM.idx)); }
