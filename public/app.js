@@ -469,7 +469,7 @@ async function runImagePrompt() {
   if (v.length < 3) return toast("Describe the image first.");
   if (!S.localReady) return toast("Set up the free on-device AI first.");
   IM.p = v; IM.promptOut = ""; IM.promptErr = ""; render();
-  const prompt = `Create one detailed, ready-to-use image-generation prompt based on this idea. Preserve the user's subject and important details. Add composition, lighting, environment, camera perspective, mood and realistic visual details. Style: ${S.ip.style}. Aspect ratio: ${S.ip.ratio}. Avoid text, logos and watermarks inside the image. Return only the final prompt, maximum 180 words.\\n\\nIdea: ${v}`;
+  const prompt = `Create one detailed, ready-to-use image-generation prompt based on this idea. Preserve the user's subject and important details. Add composition, lighting, environment, camera perspective, mood and realistic visual details. Style: ${S.ip.style}. Aspect ratio: ${S.ip.ratio}. Avoid text, logos and watermarks inside the image. Return only the final prompt, maximum 180 words.\n\nIdea: ${v}`;
   const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 320, 0.45);
   IM.promptOut = (r.out || "").trim();
   IM.promptErr = r.err || (!IM.promptOut ? "The local AI returned an empty prompt. Try again." : "");
