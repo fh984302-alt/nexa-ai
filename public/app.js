@@ -31,7 +31,7 @@ const FEAT = {
   prefs: { i: "set", t: "Profile and settings", net: "off" },
 };
 const GROUPS = [["", ["home"]], ["Create", ["chat", "image", "video"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
-const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Runs on your device. Free and private.">${ic("cpu")}Local AI · free</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
+const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Cloud AI requires the secure Netlify setup; optional offline AI is available.">${ic("cloud")}Cloud AI · setup required</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
 
 /* ---------- Text tools that share one layout ---------- */
 const WF = {
@@ -183,6 +183,21 @@ async function localStream(input, onText, status, sys = LOCALSYS, max = 700, tem
   busy = false; ctl = null;
   return { out, err };
 }
+async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3, mode = "tool") {
+  if (navigator.onLine) {
+    const cloud = await stream(mode, messages, onText);
+    if (!cloud.err) return { ...cloud, via: "cloud" };
+    if (!(S.localReady && S.localModel === DEFAULT_LOCAL_MODEL)) return { ...cloud, via: "cloud" };
+    status("Cloud AI is unavailable. Trying the optional offline model…");
+  }
+  if (S.localReady && S.localModel === DEFAULT_LOCAL_MODEL) {
+    const local = await localStream(messages.slice(-8), onText, status, sys, max, temp);
+    return { ...local, via: "local" };
+  }
+  return { out: "", err: navigator.onLine
+    ? "Cloud AI is not connected yet. Nexa AI must be deployed on Netlify with GEMINI_API_KEY configured. You can also set up the optional offline model in Settings."
+    : OFFMSG, via: "none" };
+}
 function chatEngine() { return navigator.onLine ? "cloud" : (S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"); }
 
 /* ---------- Layout pieces ---------- */
@@ -228,7 +243,7 @@ const V = {
   home() {
     const h = new Date().getHours(), g = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", n = S.chats.reduce((a, c) => a + c.msgs.length, 0), w = week(), mx = Math.max(1, ...w.map((x) => x.n));
     const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
-    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, write, study and plan with a free AI that runs on your device.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
+    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, write, study and plan with cloud AI when configured, plus an optional offline model.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
     <div class="card modecard"><div><b>${S.localReady ? "Local AI is ready" : "Set up your free AI"}</b><div class="mut">${S.localReady ? "Chat and all tools run on your device. Free, private, no limits, and they work offline." : "Nexa AI uses one small local model. Download it once in the chat; no model selection needed."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
     <h2>Tools</h2><div class="grid">${ids.map((id, k) => `<button class="card" style="--i:${k}" data-a="nav" data-v="${id}"><div class="ico">${ic(FEAT[id].i)}</div><b>${FEAT[id].t}</b><div class="mut">${FEAT[id].d}</div><div class="cardfoot">${bdg(FEAT[id].net)}<span class="go">Open ${ic("arrow")}</span></div></button>`).join("")}</div>
@@ -265,7 +280,7 @@ const V = {
     <h2>Free offline AI (beta)</h2><div class="card" id="laBox">${laH()}</div>
     <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
     <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
-    <h2>Data</h2><p class="mut">Everything is stored only on this device. Your messages never leave it: the AI runs locally. The AI model stays on your device until you remove it above.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
+    <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. When cloud AI is enabled, the messages or document text you submit are sent securely to Gemini through the app's server-side Netlify function. The optional offline model processes prompts on this device.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
   },
 };
 function studio(id) {
@@ -302,7 +317,7 @@ V.notes = () => `<div class="studio wide">${head("notes")}
   <p class="note">Free and private. This runs on your device, uses no AI and has no limit.</p></div>`;
 
 V.image = () => `<div class="studio wide">${head("image")}
-  <p class="note">This free tool creates a polished image prompt on your device. It does not generate the image file itself; no image service or paid API is connected.</p>
+  <p class="note">Creates a detailed image-generation prompt. It does not render an image file; no image-generation provider is connected in this release.</p>
   <label>Describe the image you want</label><textarea id="ipr" rows="5" dir="auto" placeholder="Describe the subject, setting, mood and important details…">${esc(IM.p)}</textarea>
   <div class="opts"><label>Visual style<select data-s="image" data-k="style">${ISTYLES.map((x) => `<option value="${esc(x)}"${S.ip.style === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label><label>Aspect ratio<select data-s="image" data-k="ratio">${Object.keys(IRATIOS).map((x) => `<option value="${x}"${S.ip.ratio === x ? " selected" : ""}>${esc(IRATIOS[x])}</option>`).join("")}</select></label></div>
   <div class="bar"><button class="btn" data-a="iprompt">${ic("wand")}Create image prompt</button></div>
@@ -318,7 +333,7 @@ V.video = () => `<div class="studio wide">${head("video")}
   ${VM.data ? `<div class="card" style="margin:14px 0"><h2 style="margin-top:0">${esc(VM.data.title)}</h2><b>Opening hook</b><p class="mut">${esc(VM.data.hook || "")}</p><b>YouTube description</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.description || "")}</p><b>Suggested tags</b><p class="mut">${esc((VM.data.tags || []).join(" · "))}</p><b>Thumbnail image prompt</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.thumbnailPrompt || "")}</p><b>Music & sound design</b><p class="mut">${esc(VM.data.music || "")}</p><b>Closing call to action</b><p class="mut">${esc(VM.data.cta || "")}</p><div class="bar"><button class="btn s" data-a="vmeta">${ic("copy")}Copy YouTube details</button><button class="btn s" data-a="vthumb">${ic("copy")}Copy thumbnail prompt</button><button class="btn s" data-a="vnarr">${ic("copy")}Copy narration</button><button class="btn s" data-a="vmd">${ic("dl")}Download full production pack</button><button class="btn s" data-a="vshots">${ic("dl")}Download shot list</button><button class="btn s" data-a="vsrt">${ic("dl")}Download subtitles (.srt)</button><a class="btn s" href="https://studio.youtube.com/" target="_blank" rel="noopener">Open YouTube Studio manually</a></div></div><div id="player">${playerH()}</div><h2>Scene-by-scene production plan</h2><div class="card">${VM.data.scenes.map((x, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(x.title)}</b><div class="mut">${esc(x.visual)}</div><small>${esc(x.camera)} · ${x.seconds}s</small><div class="mut" style="white-space:normal;margin-top:5px">On-screen: ${esc(x.onscreen)}<br>Transition: ${esc(x.transition)}<br>Assets: ${esc(x.assets)}<br>Voice-over: ${esc(x.narration)}</div></span></button>`).join("")}</div>` : ""}
 </div>`;
 V.pdf = () => `<div class="studio wide">${head("pdf")}
-  <p class="note">Choose a text-based PDF up to 4 MB. The free local AI can read the first 30 pages (up to 12,000 extracted characters). Scanned-image PDFs need OCR, which is not included.</p>
+  <p class="note">Choose a text-based PDF up to 4 MB. Nexa extracts the first 30 pages (up to 12,000 characters), then asks cloud AI or your optional offline model to analyze them. Scanned-image PDFs need OCR, which is not included.</p>
   <label>Choose PDF<input id="pdff" type="file" accept="application/pdf,.pdf"></label>
   ${PDF.file ? `<div class="card"><b>${esc(PDF.file.name)}</b><div class="mut">${mb(PDF.file.size)} selected</div></div>` : ""}
   <label>What should Nexa do?<select id="pdft">${Object.keys(PDFT).map((x) => `<option value="${esc(x)}"${PDF.task === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
@@ -346,10 +361,10 @@ function libH() {
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
 function laH() {
   const ready = S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
-  const intro = `<p class="mut" style="margin-top:0">Nexa AI uses one fixed local model. Download it once (~386 MB); after that it stays on this device and can work offline. No model choices, WebGPU, or shader-f16 needed. Use Wi-Fi and keep this tab open.</p>`;
-  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Nexa AI is ready on this device.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
+  const intro = `<p class="mut" style="margin-top:0">Optional offline mode: download one small model (~386 MB) once. It runs on CPU/WASM and may be slow or less capable than cloud AI. Cloud AI needs the app's secure Netlify setup.</p>`;
+  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Offline model downloaded on this device.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
   if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Downloading the one Nexa AI model…")} Keep this tab open.</p>`;
-  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download Nexa AI once"}</button></div><p class="note">Only one model is used. It runs through CPU/WASM, not the browser's graphics processor.</p>`;
+  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download optional offline model"}</button></div><p class="note">This is a small experimental fallback, not a ChatGPT replacement. It runs through CPU/WASM, not the graphics processor.</p>`;
 }
 function playerH() {
   const d = VM.data; if (!d) return "";
@@ -388,10 +403,10 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt 
 function paint(a) { const e = document.querySelector("#msgs .m:last-child .b"); if (e) { e.innerHTML = a.error ? `<span class="err">${esc(a.error)}</span>` : md(a.content) || (a.status ? `<span class="mut">${esc(a.status)}</span>` : DOTS); const s = $("#msgs"); s.scrollTop = s.scrollHeight; } }
 async function runChat(c) {
   const a = c.msgs[c.msgs.length - 1], input = c.msgs.slice(0, -1).filter((m) => m.content && !m.error).map((m) => ({ role: m.role, content: m.content }));
-  const eng = chatEngine(); a.via = eng;
   const upd = (t) => { a.content = t; a.status = ""; if (view === "chat" && cur === c.id) paint(a); };
-  const r = eng === "local" ? await localStream(input.slice(-8), upd, (s) => { a.status = s; if (view === "chat" && cur === c.id) paint(a); }) : await stream("chat", input, upd);
-  a.content = r.out; a.status = ""; if (r.err) a.error = r.err; if (!a.content && !a.error) c.msgs.pop();
+  const stat = (s) => { a.status = s; if (view === "chat" && cur === c.id) paint(a); };
+  const r = await assistantRequest(input, upd, stat, LOCALSYS, 700, 0.7, "chat");
+  a.content = r.out; a.via = r.via; a.status = ""; if (r.err) a.error = r.err; if (!a.content && !a.error) c.msgs.pop();
   save(); if (view === "chat" && cur === c.id) render();
 }
 function send(text) {
@@ -405,11 +420,10 @@ function send(text) {
 async function runStudio(extra) {
   const id = view, c = STU[id], v = ($("#tin") || { value: "" }).value.trim();
   if (busy || (!extra && !v)) return;
-  if (!S.localReady) return toast("Set up the free AI first.");
   const t = T[id]; t.v = v; let prompt;
   if (extra) { const base = (($("#wout") || {}).value || t.out).trim(); if (!base) return; prompt = `Revise the text below. ${extra} Return only the revised text.\n\n${base}`; } else prompt = c.build(OPT[id], v);
   t.out = ""; t.err = ""; render();
-  const r = await localStream([{ role: "user", content: prompt }], (x) => { t.out = x; if (view !== id) return; const e = $("#tout") || $("#wout"); if (e) { if (c.edit) e.value = x; else e.innerHTML = md(x); } }, (m) => { const st = $("#lstat"); if (st) st.textContent = m; }, TOOLSYS, 1400, 0.3);
+  const r = await assistantRequest([{ role: "user", content: prompt }], (x) => { t.out = x; if (view !== id) return; const e = $("#tout") || $("#wout"); if (e) { if (c.edit) e.value = x; else e.innerHTML = md(x); } }, (m) => { const st = $("#lstat"); if (st) st.textContent = m; }, TOOLSYS, 1400, 0.3);
   t.out = r.out; t.err = r.err; if (r.out) { S.runs++; log(id, extra ? "Refined: " + (v || "text") : v); } save(); if (view === id) render();
 }
 const currentOut = (id) => id === "pdf" ? PDF.out : id === "write" && $("#wout") ? $("#wout").value : (T[id] || {}).out || "";
@@ -441,7 +455,6 @@ async function extractPdfText(file) {
 async function runPdf() {
   if (busy) return;
   if (!PDF.file) return toast("Choose a PDF first.");
-  if (!S.localReady) return toast("Set up the free on-device AI first.");
   const q = ($("#pdfq") || { value: "" }).value.trim(); PDF.q = q;
   if (PDF.task === "Ask a question" && !q) return toast("Type your question about the PDF.");
   PDF.out = ""; PDF.err = ""; render();
@@ -450,7 +463,7 @@ async function runPdf() {
     if (!extracted.text.trim()) throw new Error("No selectable text was found. Scanned-image PDFs need OCR, which is not included.");
     const instr = PDF.task === "Ask a question" ? q : PDFT[PDF.task] + (q ? ` Also: ${q}` : "");
     const prompt = `${instr}\nUse only the PDF text below. Do not invent facts. Refer to page numbers when possible. The PDF has ${extracted.totalPages} pages; text was extracted from the first ${extracted.readPages} pages.\n\n${extracted.text}`;
-    const r = await localStream([{ role: "user", content: prompt }], (x) => {
+    const r = await assistantRequest([{ role: "user", content: prompt }], (x) => {
       PDF.out = x;
       const e = $("#tout");
       if (e && view === "pdf") e.innerHTML = md(x);
@@ -479,10 +492,9 @@ async function runImagePrompt() {
   if (busy) return;
   const v = (($("#ipr") || {}).value || IM.p).trim();
   if (v.length < 3) return toast("Describe the image first.");
-  if (!S.localReady) return toast("Set up the free on-device AI first.");
   IM.p = v; IM.promptOut = ""; IM.promptErr = ""; render();
   const prompt = `Create one detailed, ready-to-use image-generation prompt based on this idea. Preserve the user's subject and important details. Add composition, lighting, environment, camera perspective, mood and realistic visual details. Style: ${S.ip.style}. Aspect ratio: ${S.ip.ratio}. Avoid text, logos and watermarks inside the image. Return only the final prompt, maximum 180 words.\n\nIdea: ${v}`;
-  const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 320, 0.45);
+  const r = await assistantRequest([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 320, 0.45);
   IM.promptOut = (r.out || "").trim();
   IM.promptErr = r.err || (!IM.promptOut ? "The local AI returned an empty prompt. Try again." : "");
   if (IM.promptOut) { S.runs++; log("image", v); }
@@ -555,13 +567,12 @@ function lbText(it) {
 function parseJ(t) { const m = String(t).match(/\{[\s\S]*\}/); if (!m) return null; try { return JSON.parse(m[0]); } catch { return null; } }
 async function runVideo() {
   const v = ( ($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
-  if (!S.localReady) { VM.err = "Set up the free on-device AI first."; if (view === "video") render(); return; }
   VM.p = v; VM.err = ""; VM.data = null; vstop(); VM.idx = 0; VM.el = 0; const o = OPT.video; render();
   const prompt = `Act as a professional short-form video producer. Create a complete, practical production pack for a ${o.dur} ${o.style.toLowerCase()} video about: ${v}
 Return ONLY valid JSON with this exact shape:
 {"title":"YouTube-ready title","hook":"strong opening line for first 2 seconds","description":"engaging YouTube description with a clear call to action","tags":["tag1","tag2"],"thumbnailPrompt":"detailed thumbnail image prompt; no fake text or logos","music":"background music mood and sound design suggestions","cta":"specific closing call to action","scenes":[{"title":"scene title","visual":"specific visual composition and action","camera":"shot type, angle or movement","narration":"natural voice-over line","onscreen":"short readable on-screen text, or empty string","transition":"simple transition into next scene","assets":"props, footage or graphics needed","seconds":5}]}
 Use 4 to 6 scenes. Scene seconds should add up close to ${parseInt(o.dur)}. Give each scene concrete visual direction, concise narration, readable on-screen text and a practical transition. Keep everything suitable for a general audience. Do not invent factual claims. No markdown fences.`;
-  const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1600, 0.35);
+  const r = await assistantRequest([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1600, 0.35);
   const j = parseJ(r.out);
   const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((x) => x && x.title).map((x) => ({ title: String(x.title), visual: String(x.visual || ""), camera: String(x.camera || "Medium shot"), narration: String(x.narration || ""), onscreen: String(x.onscreen || ""), transition: String(x.transition || "Cut"), assets: String(x.assets || ""), seconds: Math.min(30, Math.max(2, Math.round(Number(x.seconds)) || 5)) })) : [];
   if (sc.length) { VM.data = { title: String(j.title || "Video production plan"), hook: String(j.hook || ""), description: String(j.description || ""), tags: Array.isArray(j.tags) ? j.tags.map(String).slice(0, 15) : [], thumbnailPrompt: String(j.thumbnailPrompt || ""), music: String(j.music || ""), cta: String(j.cta || ""), scenes: sc }; S.runs++; log("video", v); save(); }
