@@ -93,13 +93,16 @@ let draft = "", libq = "", libf = "all";
 const NV = { text: "", tab: "map" };
 
 /* ---------- Saved settings and data ---------- */
-const KEY = "nexa.v4";
+const KEY = "nexa.v5";
+const DEFAULT_LOCAL_MODEL = "cpu:onnx-community/SmolLM2-360M-ONNX";
 let S = { theme: "system", name: "", role: "", style: "balanced", engine: "auto", localModel: "", localReady: false, chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
 for (const k of ["acts", "chats"]) if (!Array.isArray(S[k])) S[k] = [];
 S.ip = Object.assign({ style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true }, S.ip);
 if (!ISTYLES.includes(S.ip.style)) S.ip.style = "Realistic";
 if (!IRATIOS[S.ip.ratio]) S.ip.ratio = "1:1";
+// Migrate old WebGPU selections to the single CPU/WASM model. This avoids shader-f16 browser errors.
+if (S.localModel !== DEFAULT_LOCAL_MODEL) { S.localModel = ""; S.localReady = false; }
 delete S.imgs;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S, (k, v) => (k === "status" ? undefined : v))); } catch { /* storage full or blocked */ } }
 const LIB = { images: [], saved: [] };
@@ -169,7 +172,7 @@ async function localStream(input, onText, status, sys = LOCALSYS, max = 700, tem
   busy = false; ctl = null;
   return { out, err };
 }
-function chatEngine() { return S.localReady ? "local" : "nolocal"; }
+function chatEngine() { return S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"; }
 
 /* ---------- Layout pieces ---------- */
 function side() {
@@ -216,7 +219,7 @@ const V = {
     const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
     return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, write, study and plan with a free AI that runs on your device.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
-    <div class="card modecard"><div><b>${S.localReady ? "Local AI is ready" : "Set up your free AI"}</b><div class="mut">${S.localReady ? "Chat and all tools run on your device. Free, private, no limits, and they work offline." : "Nexa AI runs a small AI model on your own device, so it is free and private. Download it once (needs internet and a big download, so use Wi-Fi) in Settings or in the chat."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
+    <div class="card modecard"><div><b>${S.localReady ? "Local AI is ready" : "Set up your free AI"}</b><div class="mut">${S.localReady ? "Chat and all tools run on your device. Free, private, no limits, and they work offline." : "Nexa AI uses one small local model. Download it once in the chat; no model selection needed."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
     <h2>Tools</h2><div class="grid">${ids.map((id, k) => `<button class="card" style="--i:${k}" data-a="nav" data-v="${id}"><div class="ico">${ic(FEAT[id].i)}</div><b>${FEAT[id].t}</b><div class="mut">${FEAT[id].d}</div><div class="cardfoot">${bdg(FEAT[id].net)}<span class="go">Open ${ic("arrow")}</span></div></button>`).join("")}</div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div><h2 style="margin-top:10px">Recent activity</h2>${S.acts.slice(0, 5).map(actRow).join("") || noact()}${S.acts.length ? `<button class="btn s" data-a="nav" data-v="history">View all activity</button>` : ""}</div>
     <div><h2 style="margin-top:10px">Last 7 days</h2><div class="card"><div class="wk" role="img" aria-label="Activity per day over the last 7 days: ${w.map((x) => x.l + " " + x.n).join(", ")}">${w.map((x) => `<div><b>${x.n}</b><i class="${x.n ? "" : "z"}" style="height:${x.n ? Math.max(8, (x.n / mx) * 80) : 4}px"></i><span>${x.l}</span></div>`).join("")}</div></div></div></div>`;
@@ -224,7 +227,7 @@ const V = {
   chat() {
     const c = chat(), ms = c ? c.msgs : [], eng = chatEngine();
     const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Cloud AI</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}Local AI · free · on your device</span>` : "";
-    const blocked = eng === "nolocal" ? "Set up the free AI below to start chatting. It runs on your device." : "";
+    const blocked = eng === "nolocal" ? "Download the one Nexa AI model once to start chatting." : "";
     return `<div class="chatw">${ms.length ? `<div class="chead"><b>${esc(c.title)}</b><div class="bar"><button class="btn s sm" data-a="export">${ic("dl")}<span>Export</span></button><button class="btn s sm" data-a="newchat">${ic("plus")}<span>New chat</span></button><button class="btn sm ${sureChat ? "d" : "s"}" data-a="clearchat">${ic("trash")}<span>${sureChat ? "Tap again to clear" : "Clear conversation"}</span></button></div></div>` : ""}
     <div id="msgs" class="msgs">${ms.length ? ms.map((m, i) => msgH(m, i, ms)).join("") : `<div class="cta">${CHAT_ILL}<h1>How can I help?</h1><p class="mut" style="margin:0">Ask a question, get a draft or work through a problem.</p>${blocked ? "" : `<div class="chips" style="justify-content:center">${["Explain quantum computing simply", "Draft a polite follow-up email", "Plan a 3-day study schedule"].map((t) => `<button class="chip" data-a="chip" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>`}</div>`}</div>
     ${blocked ? `<div class="warn">${blocked}</div>${setupCardH()}` : ""}
@@ -331,12 +334,11 @@ function libH() {
 }
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
 function laH() {
-  const gpu = off.hasWebGPU(), ready = S.localReady && S.localModel;
-  const intro = `<p class="mut" style="margin-top:0">Choose the engine that fits this device. WebGPU is faster on supported devices; the CPU fallback works without WebGPU but is slower. Models download once and stay in this browser's cache. Use Wi-Fi and keep this tab open.</p>`;
-  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Ready: ${esc(S.localModel)}</div><div class="bar"><button class="btn s" data-a="laRemove">Remove from this device</button></div><p class="note">If you clear browser site data, the cached model may need to be downloaded again.</p>`;
-  if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Starting…")} Keep this tab open. Large downloads can take time.</p>`;
-  if (LA.state === "choose") return `${intro}<p class="note" style="margin-bottom:10px">${gpu ? "CPU fallback is listed first for devices with limited graphics memory. WebGPU options may be faster but need compatible graphics hardware." : "WebGPU is unavailable here, so only the CPU-compatible model is offered."}</p>${LA.models.length ? LA.models.map((m) => `<div class="row"><div class="ico">${ic("cpu")}</div><span class="t">${esc(m.label)}<div class="mut" style="font-size:12px">${esc(m.detail || ("Estimated graphics memory: " + m.vramMB + " MB. Requires WebGPU."))}</div></span><button class="btn sm" data-a="laGet" data-id="${esc(m.id)}"data-net>Download</button></div>`).join("") : '<div class="warn">No compatible model option was found. Check your internet connection and retry.</div>'}`;
-  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Checking…" : "Find compatible AI models"}</button></div><p class="note">The first setup needs internet. After a successful download, the model runs on this device.</p>`;
+  const ready = S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
+  const intro = `<p class="mut" style="margin-top:0">Nexa AI uses one fixed local model. Download it once (~386 MB); after that it stays on this device and can work offline. No model choices, WebGPU, or shader-f16 needed. Use Wi-Fi and keep this tab open.</p>`;
+  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Nexa AI is ready on this device.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
+  if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Downloading the one Nexa AI model…")} Keep this tab open.</p>`;
+  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download Nexa AI once"}</button></div><p class="note">Only one model is used. It runs through CPU/WASM, not the browser's graphics processor.</p>`;
 }
 function playerH() {
   const d = VM.data; if (!d) return "";
@@ -584,9 +586,7 @@ function vplay() { if (!VM.data) return; if (VM.play) vstop(); else { VM.play = 
 /* ---------- Offline AI setup ---------- */
 function laRender() { const b = $("#laBox"); if (b) b.innerHTML = laH(); }
 async function laSetup() {
-  LA.state = "listing"; LA.err = ""; laRender();
-  try { LA.models = await off.listModels(); LA.state = "choose"; } catch { LA.state = "idle"; LA.err = "Could not load the offline AI library. Check your internet and try again."; }
-  laRender();
+  return laGet(DEFAULT_LOCAL_MODEL);
 }
 async function laGet(id) {
   LA.state = "loading"; LA.progress = 0; LA.text = "Starting…"; LA.err = ""; laRender();
