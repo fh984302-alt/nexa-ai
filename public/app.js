@@ -332,12 +332,11 @@ function libH() {
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
 function laH() {
   const gpu = off.hasWebGPU(), ready = S.localReady && S.localModel;
-  const intro = `<p class="mut" style="margin-top:0">Nexa AI runs a small AI model on your own device. That makes it free, private and able to work offline. It is slower and less accurate than big cloud AIs. It needs a recent browser with WebGPU (Chrome or Edge on a computer, newer Android phones). The download is large, so use Wi-Fi.</p>`;
-  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Ready: ${esc(S.localModel)}</div><div class="bar"><button class="btn s" data-a="laRemove">Remove from this device</button></div>`;
-  if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Starting…")} Keep this tab open.</p>`;
-  if (!gpu) return `${intro}<div class="warn">This browser does not support WebGPU, so Offline AI cannot run here. Try Chrome or Edge on a computer.</div>`;
-  if (LA.state === "choose") return `${intro}<p class="note" style="margin-bottom:10px">Bigger models answer better but need a stronger device and a bigger download. If unsure, start with the smallest.</p>${LA.models.length ? LA.models.map((m) => `<div class="row"><div class="ico">${ic("cpu")}</div><span class="t">${esc(m.label)}<div class="mut" style="font-size:12px">Needs about ${m.vramMB} MB of graphics memory. The download is large, so use Wi-Fi.</div></span><button class="btn sm" data-a="laGet" data-id="${esc(m.id)}"data-net>Download</button></div>`).join("") : '<div class="warn">No small model was found in the library list.</div>'}`;
-  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Checking…" : "Set up offline AI"}</button></div><p class="note">Needs internet once, to download the model. Then it works offline.</p>`;
+  const intro = `<p class="mut" style="margin-top:0">Choose the engine that fits this device. WebGPU is faster on supported devices; the CPU fallback works without WebGPU but is slower. Models download once and stay in this browser's cache. Use Wi-Fi and keep this tab open.</p>`;
+  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Ready: ${esc(S.localModel)}</div><div class="bar"><button class="btn s" data-a="laRemove">Remove from this device</button></div><p class="note">If you clear browser site data, the cached model may need to be downloaded again.</p>`;
+  if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Starting…")} Keep this tab open. Large downloads can take time.</p>`;
+  if (LA.state === "choose") return `${intro}<p class="note" style="margin-bottom:10px">${gpu ? "CPU fallback is listed first for devices with limited graphics memory. WebGPU options may be faster but need compatible graphics hardware." : "WebGPU is unavailable here, so only the CPU-compatible model is offered."}</p>${LA.models.length ? LA.models.map((m) => `<div class="row"><div class="ico">${ic("cpu")}</div><span class="t">${esc(m.label)}<div class="mut" style="font-size:12px">${esc(m.detail || ("Estimated graphics memory: " + m.vramMB + " MB. Requires WebGPU."))}</div></span><button class="btn sm" data-a="laGet" data-id="${esc(m.id)}"data-net>Download</button></div>`).join("") : '<div class="warn">No compatible model option was found. Check your internet connection and retry.</div>'}`;
+  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Checking…" : "Find compatible AI models"}</button></div><p class="note">The first setup needs internet. After a successful download, the model runs on this device.</p>`;
 }
 function playerH() {
   const d = VM.data; if (!d) return "";
@@ -594,7 +593,15 @@ async function laGet(id) {
   try {
     await off.ensureEngine(id, (p) => { LA.progress = p.progress; LA.text = p.text; laRender(); });
     S.localModel = id; S.localReady = true; save(); LA.state = "ready"; toast("Offline AI is ready");
-  } catch (e) { LA.state = "idle"; LA.err = "The model could not be loaded. Your device may not have enough graphics memory. " + ((e && e.message) || ""); }
+  } catch (e) {
+    LA.state = "idle";
+    const raw = (e && e.message) || "Unknown error";
+    LA.err = /fetch|network|load failed/i.test(raw)
+      ? "Download/network error. Check Wi-Fi, disable data saver for this site, then retry. Details: " + raw
+      : /memory|alloc|gpu|webgpu/i.test(raw)
+        ? "This model needs more memory or compatible graphics. Choose the CPU fallback or a smaller model. Details: " + raw
+        : "The model could not start. Try the CPU fallback, or retry after refreshing. Details: " + raw;
+  }
   if (view === "prefs") laRender(); else render();
 }
 async function laRemove() { await off.removeModel(S.localModel); S.localModel = ""; S.localReady = false; LA.state = "idle"; save(); if (view === "prefs") laRender(); else render(); toast("Offline AI removed"); }
