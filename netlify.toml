@@ -1,6 +1,12 @@
 [build]
   publish = "public"
 
+[[redirects]]
+  from = "/api/ai"
+  to = "/.netlify/functions/ai"
+  status = 200
+  force = true
+
 [[headers]]
   for = "/*"
   [headers.values]
