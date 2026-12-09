@@ -138,7 +138,18 @@ function friendly(e) {
 async function ask(mode, messages, onText, signal, extra = {}) {
   if (!navigator.onLine) throw new Error("You are offline. This feature needs internet.");
   const res = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, style: S.style, messages, ...extra }), signal });
-  if (!res.ok) { let m = ""; try { m = (await res.json()).error || ""; } catch { /* ignore */ } throw new Error(m || (res.status === 413 ? "That file is too large. Use a PDF under 4 MB." : "Something went wrong. Try again.")); }
+  if (!res.ok) {
+    let m = "";
+    try {
+      const raw = await res.text();
+      try { const j = JSON.parse(raw); m = j.error || j.message || raw; }
+      catch { m = raw.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 260); }
+    } catch { /* response body unavailable */ }
+    if (res.status === 404 || /Page not found|There isn't a GitHub Pages site/i.test(m)) {
+      throw new Error("Nexa AI's cloud backend is not connected to this GitHub Pages address. Gemini is already prepared in the app, but it only works after Nexa AI is deployed on Netlify and GEMINI_API_KEY is added there.");
+    }
+    throw new Error(m || (res.status === 413 ? "That file is too large. Use a PDF under 4 MB." : `AI server error (${res.status}). Please try again.`));
+  }
   const rd = res.body.getReader(), dec = new TextDecoder();
   let out = "";
   for (;;) {
