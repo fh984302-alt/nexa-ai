@@ -299,9 +299,9 @@ V.video = () => `<div class="studio wide">${head("video")}
   <label>What should the video be about?</label><textarea id="vpr" rows="4" dir="auto" placeholder="Describe your video idea…">${esc(VM.p)}</textarea>
   <div class="opts">${sel("video", "style", "Video style", VST)}${sel("video", "dur", "Duration", VDU)}</div>
   <div class="bar"><button class="btn" data-a="vgen">${ic("play")}Create video plan</button>${VM.data ? `<button class="btn s" data-a="vcopy">${ic("copy")}Copy storyboard</button>` : ""}</div>
-  <p class="note">Builds scenes, voice-over, YouTube title, description, tags and subtitles. This release does not render a finished MP4.</p>
+  <p class="note">Creates a full production blueprint: hook, script, scenes, camera directions, on-screen text, transitions, asset list, thumbnail prompt, music notes, YouTube metadata and subtitles. The preview is an animatic, not a rendered MP4. No account connection or direct upload.</p>
   ${VM.err ? `<div class="warn err">${esc(VM.err)}</div>` : ""}
-  ${VM.data ? `<div class="card" style="margin:14px 0"><h2 style="margin-top:0">${esc(VM.data.title)}</h2><b>YouTube description</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.description || "")}</p><b>Suggested tags</b><p class="mut">${esc((VM.data.tags || []).join(" · "))}</p><div class="bar"><button class="btn s" data-a="vmeta">${ic("copy")}Copy YouTube details</button><button class="btn s" data-a="vmd">${ic("dl")}Download production plan</button><button class="btn s" data-a="vsrt">${ic("dl")}Download subtitles (.srt)</button><a class="btn s" href="https://studio.youtube.com/" target="_blank" rel="noopener">Open YouTube Studio</a></div></div><div id="player">${playerH()}</div><h2>Scene-by-scene production plan</h2><div class="card">${VM.data.scenes.map((x, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(x.title)}</b><div class="mut">${esc(x.visual)}</div><small>${esc(x.camera)} · ${x.seconds}s</small><div class="mut" style="white-space:normal;margin-top:5px">Voice-over: ${esc(x.narration)}</div></span></button>`).join("")}</div>` : ""}
+  ${VM.data ? `<div class="card" style="margin:14px 0"><h2 style="margin-top:0">${esc(VM.data.title)}</h2><b>Opening hook</b><p class="mut">${esc(VM.data.hook || "")}</p><b>YouTube description</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.description || "")}</p><b>Suggested tags</b><p class="mut">${esc((VM.data.tags || []).join(" · "))}</p><b>Thumbnail image prompt</b><p class="mut" style="white-space:pre-wrap">${esc(VM.data.thumbnailPrompt || "")}</p><b>Music & sound design</b><p class="mut">${esc(VM.data.music || "")}</p><b>Closing call to action</b><p class="mut">${esc(VM.data.cta || "")}</p><div class="bar"><button class="btn s" data-a="vmeta">${ic("copy")}Copy YouTube details</button><button class="btn s" data-a="vthumb">${ic("copy")}Copy thumbnail prompt</button><button class="btn s" data-a="vnarr">${ic("copy")}Copy narration</button><button class="btn s" data-a="vmd">${ic("dl")}Download full production pack</button><button class="btn s" data-a="vshots">${ic("dl")}Download shot list</button><button class="btn s" data-a="vsrt">${ic("dl")}Download subtitles (.srt)</button></div></div><div id="player">${playerH()}</div><h2>Scene-by-scene production plan</h2><div class="card">${VM.data.scenes.map((x, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(x.title)}</b><div class="mut">${esc(x.visual)}</div><small>${esc(x.camera)} · ${x.seconds}s</small><div class="mut" style="white-space:normal;margin-top:5px">On-screen: ${esc(x.onscreen)}<br>Transition: ${esc(x.transition)}<br>Assets: ${esc(x.assets)}<br>Voice-over: ${esc(x.narration)}</div></span></button>`).join("")}</div>` : ""}
 </div>`;
 V.pdf = () => `<div class="studio wide">${head("pdf")}
   <p class="note">Choose a text-based PDF up to 4 MB. The free local AI can read the first 30 pages (up to 12,000 extracted characters). Scanned-image PDFs need OCR, which is not included.</p>
@@ -545,13 +545,14 @@ async function runVideo() {
   const v = ( ($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
   if (!S.localReady) { VM.err = "Set up the free on-device AI first."; if (view === "video") render(); return; }
   VM.p = v; VM.err = ""; VM.data = null; vstop(); VM.idx = 0; VM.el = 0; const o = OPT.video; render();
-  const prompt = `Create a practical video production pack for a ${o.dur} ${o.style.toLowerCase()} video about: ${v}
-Reply with ONLY valid JSON: {"title":"YouTube-ready title","description":"YouTube description with a short hook and useful call to action","tags":["tag1","tag2"],"scenes":[{"title":"scene title","visual":"what viewers see","camera":"shot type or movement","narration":"voice-over line","seconds":5}]}
-Use 4 to 6 scenes. Scene seconds should add up close to ${parseInt(o.dur)}. Keep narration concise and suitable for a general audience. No markdown fences.`;
+  const prompt = `Act as a professional short-form video producer. Create a complete, practical production pack for a ${o.dur} ${o.style.toLowerCase()} video about: ${v}
+Return ONLY valid JSON with this exact shape:
+{"title":"YouTube-ready title","hook":"strong opening line for first 2 seconds","description":"engaging YouTube description with a clear call to action","tags":["tag1","tag2"],"thumbnailPrompt":"detailed thumbnail image prompt; no fake text or logos","music":"background music mood and sound design suggestions","cta":"specific closing call to action","scenes":[{"title":"scene title","visual":"specific visual composition and action","camera":"shot type, angle or movement","narration":"natural voice-over line","onscreen":"short readable on-screen text, or empty string","transition":"simple transition into next scene","assets":"props, footage or graphics needed","seconds":5}]}
+Use 4 to 6 scenes. Scene seconds should add up close to ${parseInt(o.dur)}. Give each scene concrete visual direction, concise narration, readable on-screen text and a practical transition. Keep everything suitable for a general audience. Do not invent factual claims. No markdown fences.`;
   const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1600, 0.35);
   const j = parseJ(r.out);
-  const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((x) => x && x.title).map((x) => ({ title: String(x.title), visual: String(x.visual || ""), camera: String(x.camera || "Medium shot"), narration: String(x.narration || ""), seconds: Math.min(30, Math.max(2, Math.round(Number(x.seconds)) || 5)) })) : [];
-  if (sc.length) { VM.data = { title: String(j.title || "Video production plan"), description: String(j.description || ""), tags: Array.isArray(j.tags) ? j.tags.map(String).slice(0, 15) : [], scenes: sc }; S.runs++; log("video", v); save(); }
+  const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((x) => x && x.title).map((x) => ({ title: String(x.title), visual: String(x.visual || ""), camera: String(x.camera || "Medium shot"), narration: String(x.narration || ""), onscreen: String(x.onscreen || ""), transition: String(x.transition || "Cut"), assets: String(x.assets || ""), seconds: Math.min(30, Math.max(2, Math.round(Number(x.seconds)) || 5)) })) : [];
+  if (sc.length) { VM.data = { title: String(j.title || "Video production plan"), hook: String(j.hook || ""), description: String(j.description || ""), tags: Array.isArray(j.tags) ? j.tags.map(String).slice(0, 15) : [], thumbnailPrompt: String(j.thumbnailPrompt || ""), music: String(j.music || ""), cta: String(j.cta || ""), scenes: sc }; S.runs++; log("video", v); save(); }
   else if (r.err) VM.err = r.err;
   else if (r.out) VM.err = "No production plan came back. Try a shorter or clearer idea.";
   if (view === "video") render();
@@ -559,7 +560,15 @@ Use 4 to 6 scenes. Scene seconds should add up close to ${parseInt(o.dur)}. Keep
 function videoPackText() {
   if (!VM.data) return "";
   const d = VM.data;
-  return `# ${d.title}\n\n## YouTube description\n${d.description || ""}\n\n## Tags\n${(d.tags || []).join(", ")}\n\n## Production storyboard\n` + d.scenes.map((x, i) => `### Scene ${i + 1}: ${x.title} (${x.seconds}s)\n**Visual:** ${x.visual}\n**Camera:** ${x.camera}\n**Voice-over:** ${x.narration}`).join("\n\n");
+  return `# ${d.title}\n\n## Opening hook\n${d.hook || ""}\n\n## YouTube description\n${d.description || ""}\n\n## Tags\n${(d.tags || []).join(", ")}\n\n## Thumbnail prompt\n${d.thumbnailPrompt || ""}\n\n## Music and sound design\n${d.music || ""}\n\n## Closing call to action\n${d.cta || ""}\n\n## Production storyboard\n` + d.scenes.map((x, i) => `### Scene ${i + 1}: ${x.title} (${x.seconds}s)\n**Visual:** ${x.visual}\n**Camera:** ${x.camera}\n**On-screen text:** ${x.onscreen}\n**Transition:** ${x.transition}\n**Assets needed:** ${x.assets}\n**Voice-over:** ${x.narration}`).join("\n\n");
+}
+function videoNarration() {
+  if (!VM.data) return "";
+  return VM.data.scenes.map((x) => x.narration).filter(Boolean).join("\n\n");
+}
+function videoShotlist() {
+  if (!VM.data) return "";
+  return `# Shot list — ${VM.data.title}\n\n` + VM.data.scenes.map((x, i) => `${i + 1}. ${x.title} — ${x.seconds}s\n   Visual: ${x.visual}\n   Camera: ${x.camera}\n   On-screen: ${x.onscreen}\n   Assets: ${x.assets}\n   Transition: ${x.transition}`).join("\n\n");
 }
 function srtTime(sec) {
   const ms = Math.max(0, Math.round(sec * 1000)), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), x = Math.floor((ms % 60000) / 1000), z = ms % 1000;
@@ -647,7 +656,10 @@ document.addEventListener("click", (e) => {
   else if (a === "vseek") { VM.idx = +d.i; VM.el = 0; const p = $("#player"); if (p) p.innerHTML = playerH(); document.querySelectorAll(".sc").forEach((x, i) => x.classList.toggle("on", i === VM.idx)); }
   else if (a === "vcopy" && VM.data) copy(videoPackText());
   else if (a === "vmeta" && VM.data) copy(`${VM.data.title}\n\n${VM.data.description}\n\nTags: ${(VM.data.tags || []).join(", ")}`);
-  else if (a === "vmd" && VM.data) dl(`nexa-video-plan-${slug(VM.data.title)}.md`, new Blob([videoPackText()], { type: "text/markdown" }));
+  else if (a === "vthumb" && VM.data) copy(VM.data.thumbnailPrompt || "");
+  else if (a === "vnarr" && VM.data) copy(videoNarration());
+  else if (a === "vmd" && VM.data) dl(`nexa-video-production-pack-${slug(VM.data.title)}.md`, new Blob([videoPackText()], { type: "text/markdown" }));
+  else if (a === "vshots" && VM.data) dl(`nexa-shot-list-${slug(VM.data.title)}.md`, new Blob([videoShotlist()], { type: "text/markdown" }));
   else if (a === "vsrt" && VM.data) dl(`nexa-subtitles-${slug(VM.data.title)}.srt`, new Blob([videoSrt()], { type: "application/x-subrip;charset=utf-8" }));
   else if (a === "cpcode") copy(b.closest(".code").querySelector("code").textContent);
   else if (a === "copy") { if (d.i === "tool") copy(currentOut(view)); else { const c = chat(); if (c) copy(c.msgs[+d.i].content); } }
