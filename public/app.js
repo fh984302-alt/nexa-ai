@@ -2,7 +2,7 @@
 import { ic, logo, HERO_ILL, CHAT_ILL, EMPTY_ILL, IMG_ILL } from "./js/icons.js";
 import { esc, md, DOTS } from "./js/md.js";
 import * as db from "./js/store.js";
-import * as off from "./js/offline.js?v=15";
+import * as off from "./js/offline.js?v=16";
 import * as vis from "./js/visual.js";
 
 const $ = (s) => document.querySelector(s);
