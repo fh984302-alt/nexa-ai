@@ -63,7 +63,7 @@ const STU = {
     build: (o, v) => { const m = { "Explain simply": "Explain the topic with a plain definition, a real-life example and 3 key points.", "Quiz me": "Write 5 multiple-choice questions with 4 options each, then an answer key with one-line reasons.", "Make flashcards": 'Make 8 flashcards as "Q:" and "A:" pairs.', "Study plan": "Make a 5-day study plan with a daily goal and a short activity list.", "Summarize notes": "Summarize the notes: one-sentence overview, then 4 to 6 key points." }; return `You are a patient tutor for a ${o.level.toLowerCase()} learner. ${m[o.mode]}\n\n${v}`; } },
   sum: { run: "Summarize", ph: "Paste the text you want summarized…",
     opts: [["len", "Length", ["Short", "Medium", "Detailed"]], ["fmt", "Format", ["Key points", "Short paragraph", "TL;DR plus key points"]]],
-    ex: [], note: "Runs on your device with the free local AI.",
+    ex: [], note: "Uses cloud AI when configured; the optional offline model is available as a fallback.",
     build: (o, v) => `Summarize the text below. Length: ${o.len.toLowerCase()}. Format: ${o.fmt}. Keep the original language. Do not add facts that are not in the text.\n\n${v}` },
   tr: { run: "Translate", ph: "Type or paste the text to translate. The language is detected for you.",
     opts: [["to", "Translate to", LANGS], ["tone", "Style", ["Natural", "Formal", "Casual"]]],
