@@ -39,14 +39,7 @@ async function loadWebLLM(){ if(!webllmLib) webllmLib=await import(/* @vite-igno
 async function loadTransformers(){ if(!transformersLib) transformersLib=await import(/* @vite-ignore */ TRANSFORMERS); return transformersLib; }
 
 export async function listModels(){
-  const out=[{id:CPU_MODEL,label:"SmolLM2 360M (CPU fallback · broad compatibility)",vramMB:0,kind:"cpu",detail:"~386 MB model file; uses system RAM and may be slower."}];
-  if(hasWebGPU()){
-    try {
-      const L=await loadWebLLM(), list=(L.prebuiltAppConfig&&L.prebuiltAppConfig.model_list)||[];
-      for(const p of PREFER){const m=list.find(x=>p.re.test(x.model_id)); if(m) out.push({id:m.model_id,label:p.label,vramMB:Math.round(m.vram_required_MB||0),kind:"gpu"});}
-    } catch { /* CPU option remains available if the WebGPU library cannot load. */ }
-  }
-  return out;
+  return [{id:CPU_MODEL,label:"Nexa AI · one local model",vramMB:0,kind:"cpu",detail:"One-time download (~386 MB). Runs on CPU/WASM; no WebGPU or shader-f16 required."}];
 }
 export async function ensureEngine(id,onProgress=()=>{}){
   if(engine&&engineId===id) return engine;
