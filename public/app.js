@@ -16,6 +16,9 @@ const mb = (n) => (n / 1048576).toFixed(n > 1048576 * 10 ? 0 : 1) + " MB";
 const FEAT = {
   home: { i: "dash", t: "Dashboard", net: "off" },
   chat: { i: "chat", t: "AI chat", d: "Ask questions, learn, write and code with an AI assistant.", net: "ai" },
+  image: { i: "image", t: "Image prompt studio", d: "Create detailed prompts for image tools. Image generation is not connected in this free release.", net: "ai" },
+  video: { i: "video", t: "Video storyboard", d: "Turn an idea into a scene-by-scene storyboard with narration.", net: "ai" },
+  pdf: { i: "file", t: "PDF assistant", d: "Read selectable PDF text, summarize it and ask questions on-device.", net: "ai" },
   write: { i: "pen", t: "Writing assistant", d: "Essays, emails, CVs, captions, stories and more.", net: "ai" },
   code: { i: "code", t: "Coding assistant", d: "Write, explain, debug and refactor code.", net: "ai" },
   study: { i: "book", t: "Study assistant", d: "Explain topics, quiz yourself, plan revision.", net: "ai" },
@@ -27,7 +30,7 @@ const FEAT = {
   history: { i: "hist", t: "Recent activity", net: "off" },
   prefs: { i: "set", t: "Profile and settings", net: "off" },
 };
-const GROUPS = [["", ["home"]], ["Create", ["chat"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
+const GROUPS = [["", ["home"]], ["Create", ["chat", "image", "video"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
 const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Runs on your device. Free and private.">${ic("cpu")}Local AI · free</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
 
 /* ---------- Text tools that share one layout ---------- */
@@ -83,7 +86,7 @@ const OPT = { video: { style: VST[0], dur: VDU[1] } };
 const T = {};
 for (const k in STU) { OPT[k] = {}; STU[k].opts.forEach(([a, , c]) => (OPT[k][a] = c[0])); T[k] = { v: "", out: "", err: "" }; }
 const PDF = { file: null, task: "Summarize", q: "", out: "", err: "" };
-const IM = { p: "", jobs: [], busy: false, note: "", stage: "" };
+const IM = { p: "", jobs: [], busy: false, note: "", stage: "", promptOut: "", promptErr: "" };
 const VM = { p: "", data: null, err: "", idx: 0, el: 0, play: false };
 const LA = { state: "idle", models: [], progress: 0, text: "", err: "" };
 let draft = "", libq = "", libf = "all";
@@ -210,7 +213,7 @@ const NET = "";
 const V = {
   home() {
     const h = new Date().getHours(), g = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", n = S.chats.reduce((a, c) => a + c.msgs.length, 0), w = week(), mx = Math.max(1, ...w.map((x) => x.n));
-    const ids = ["chat", "write", "code", "study", "sum", "tr", "idea", "notes", "library"];
+    const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
     return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, write, study and plan with a free AI that runs on your device.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
     <div class="card modecard"><div><b>${S.localReady ? "Local AI is ready" : "Set up your free AI"}</b><div class="mut">${S.localReady ? "Chat and all tools run on your device. Free, private, no limits, and they work offline." : "Nexa AI runs a small AI model on your own device, so it is free and private. Download it once (needs internet and a big download, so use Wi-Fi) in Settings or in the chat."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
@@ -284,6 +287,32 @@ V.notes = () => `<div class="studio wide">${head("notes")}
   <div class="bar"><button class="btn s" data-a="nvsave">${ic("mark")}Save notes</button><button class="btn s" data-a="nvsvg">${ic("dl")}Mind map .svg</button><button class="btn s" data-a="nvpng">${ic("dl")}Mind map .png</button></div>
   <p class="note">Free and private. This runs on your device, uses no AI and has no limit.</p></div>`;
 
+V.image = () => `<div class="studio wide">${head("image")}
+  <p class="note">This free tool creates a polished image prompt on your device. It does not generate the image file itself; no image service or paid API is connected.</p>
+  <label>Describe the image you want</label><textarea id="ipr" rows="5" dir="auto" placeholder="Describe the subject, setting, mood and important details…">${esc(IM.p)}</textarea>
+  <div class="opts"><label>Visual style<select data-s="image" data-k="style">${ISTYLES.map((x) => `<option value="${esc(x)}"${S.ip.style === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label><label>Aspect ratio<select data-s="image" data-k="ratio">${Object.keys(IRATIOS).map((x) => `<option value="${x}"${S.ip.ratio === x ? " selected" : ""}>${esc(IRATIOS[x])}</option>`).join("")}</select></label></div>
+  <div class="bar"><button class="btn" data-a="iprompt">${ic("wand")}Create image prompt</button></div>
+  ${IM.promptErr ? `<div class="warn err">${esc(IM.promptErr)}</div>` : ""}
+  ${IM.promptOut ? `<div class="card out"><h2>Ready-to-use image prompt</h2><div dir="auto" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(IM.promptOut)}</div><div class="bar"><button class="btn s" data-a="ipcopy">${ic("copy")}Copy prompt</button><button class="btn s" data-a="ipsave">${ic("mark")}Save to Library</button></div></div>` : ""}
+</div>`;
+V.video = () => `<div class="studio wide">${head("video")}
+  <label>What should the video be about?</label><textarea id="vpr" rows="4" dir="auto" placeholder="Describe your video idea…">${esc(VM.p)}</textarea>
+  <div class="opts">${sel("video", "style", "Video style", VST)}${sel("video", "dur", "Duration", VDU)}</div>
+  <div class="bar"><button class="btn" data-a="vgen">${ic("play")}Create storyboard</button>${VM.data ? `<button class="btn s" data-a="vcopy">${ic("copy")}Copy storyboard</button>` : ""}</div>
+  <p class="note">Creates a scene-by-scene storyboard and animated preview, not a rendered video file. Runs with the free on-device AI.</p>
+  ${VM.err ? `<div class="warn err">${esc(VM.err)}</div>` : ""}
+  ${VM.data ? `<div id="player">${playerH()}</div><div class="card">${VM.data.scenes.map((s, i) => `<button class="row" style="width:100%;text-align:left" data-a="vseek" data-i="${i}"><span class="ico">${i+1}</span><span class="t"><b>${esc(s.title)}</b><div class="mut">${esc(s.visual)}</div><small>${esc(s.camera)} · ${s.seconds}s</small></span></button>`).join("")}</div>` : ""}
+</div>`;
+V.pdf = () => `<div class="studio wide">${head("pdf")}
+  <p class="note">Choose a text-based PDF up to 4 MB. The free local AI can read the first 30 pages (up to 12,000 extracted characters). Scanned-image PDFs need OCR, which is not included.</p>
+  <label>Choose PDF<input id="pdff" type="file" accept="application/pdf,.pdf"></label>
+  ${PDF.file ? `<div class="card"><b>${esc(PDF.file.name)}</b><div class="mut">${mb(PDF.file.size)} selected</div></div>` : ""}
+  <label>What should Nexa do?<select id="pdft">${Object.keys(PDFT).map((x) => `<option value="${esc(x)}"${PDF.task === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+  <label>Optional question or focus<textarea id="pdfq" rows="3" placeholder="Ask a question or tell Nexa what to focus on…">${esc(PDF.q)}</textarea></label>
+  <div class="bar"><button class="btn" data-a="pdfrun">${ic("file")}Analyze PDF</button>${PDF.out ? `<button class="btn s" data-a="sv" data-id="pdf">${ic("mark")}Save result</button><button class="btn s" data-a="dlt" data-id="pdf" data-f="txt">${ic("dl")}Download</button>` : ""}</div>
+  ${PDF.err ? `<div class="warn err">${esc(PDF.err)}</div>` : ""}
+  ${PDF.out ? `<div class="card out md" id="tout" dir="auto">${md(PDF.out)}</div>` : ""}
+</div>`;
 function libMatches() {
   const k = libq.trim().toLowerCase(), has = (...s) => !k || s.some((x) => String(x || "").toLowerCase().includes(k));
   return {
@@ -555,6 +584,9 @@ document.addEventListener("click", (e) => {
   else if (a === "del") { S.chats = S.chats.filter((c) => c.id !== d.id); if (cur === d.id) cur = null; save(); render(); }
   else if (a === "savemsg") { const c = chat(), m = c && c.msgs[+d.i]; if (m) { const it = { id: uid(), kind: "text", tool: "chat", title: (c.msgs[+d.i - 1] ? c.msgs[+d.i - 1].content : c.title).slice(0, 60), body: m.content, ts: Date.now() }; db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full.")); } }
   else if (a === "trun") runStudio();
+  else if (a === "iprompt") runImagePrompt();
+  else if (a === "ipcopy") copy(IM.promptOut);
+  else if (a === "ipsave") saveImagePrompt();
   else if (a === "fill") fill("#tin", d.t);
   else if (a === "refine") runStudio(d.t);
   else if (a === "sv") saveText(d.id);
