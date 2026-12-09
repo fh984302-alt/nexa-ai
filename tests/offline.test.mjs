@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import { sentences, stats, basicSummary, hasWebGPU } from "../public/js/offline.js";
+import { esc, md } from "../public/js/md.js";
+assert.deepEqual(sentences("Hi there. How are you? Fine!"), ["Hi there.", "How are you?", "Fine!"]);
+assert.equal(sentences("یہ ایک جملہ ہے۔ یہ دوسرا ہے۔").length, 2);
+const s = stats("Cats are great. Cats sleep. Dogs bark.\n\nNew para here.");
+assert.equal(s.paragraphs, 2); assert.equal(s.top[0][0], "cats"); assert.ok(s.words >= 9);
+const t = "Solar power is growing fast. Solar panels are cheaper each year. Many homes now use solar power. The weather today is nice. Lunch was good. Solar energy helps the planet.";
+const sum = basicSummary(t, 2); assert.equal(sum.length, 2); assert.ok(sum.every((x) => /solar/i.test(x)));
+assert.deepEqual(basicSummary("One. Two.", 3), ["One.", "Two."]);
+assert.equal(basicSummary("", 3).length, 0);
+assert.equal(hasWebGPU(), false);
+assert.ok(!md("<script>alert(1)</script>").includes("<script>"));
+assert.ok(md("[x](javascript:alert(1))").indexOf("href") < 0);
+assert.ok(md("```js\nlet a=1\n```").includes('data-a="cpcode"'));
+assert.equal(esc('<"&\'>'), "&lt;&quot;&amp;&#39;&gt;");
+console.log("offline + md unit checks passed");

@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { parseNotes, mindmapSVG, flashcards, keyPoints, keywords, SAMPLE } from "../public/js/visual.js";
+const r = parseNotes(SAMPLE);
+assert.equal(r.root.label, "Photosynthesis"); assert.deepEqual(r.root.children.map((c) => c.label), ["Inputs", "Where it happens", "Outputs", "Why it matters"]);
+const chl = r.root.children[1].children[0]; assert.ok(chl.label.startsWith("Chloroplast")); assert.equal(chl.children.length, 2);
+const svg = mindmapSVG(r.root); assert.ok(svg.startsWith("<svg") && svg.includes("Photosynthesis") && svg.includes("xmlns"));
+assert.ok(!mindmapSVG(parseNotes("- <script>alert(1)</script>").root).includes("<script>"));
+const plain = "Cats are small animals. Cats sleep a lot every day. Dogs are loyal pets. Dogs love walks in the park.\n\nBirds can fly high. Birds build nests in trees. Fish live in water. Fish breathe through gills.";
+const p = parseNotes(plain); assert.equal(p.structured, false); assert.equal(p.root.children.length, 2);
+const f = flashcards(SAMPLE); assert.ok(f.length >= 6 && f.some((x) => x.q === "Sunlight" && /energy/.test(x.a)));
+assert.ok(flashcards("Photosynthesis is how plants make food from light. Mitochondria are the powerhouse of the cell. Water is wet and clear.").length >= 1);
+assert.equal(parseNotes("").root.children.length, 0);
+assert.ok(parseNotes(Array.from({ length: 400 }, (_, i) => `- item ${i}`).join("\n")).truncated);
+assert.ok(keyPoints(plain, 2).length === 2 && keywords(plain).length > 0);
+console.log("visual checks passed");

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nexa AI</title>
+<meta name="description" content="Nexa AI is an all-in-one AI studio: chat, real AI image generation, writing, coding, study, translation, PDF help and offline tools.">
+<meta name="theme-color" content="#7C4DFF">
+<meta property="og:title" content="Nexa AI">
+<meta property="og:description" content="Your Intelligence. Beyond Limits. Chat, create images, plan videos, write, code and study with AI.">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="netbar" hidden role="status">You are offline. Cloud features are paused. Only AI chat can work offline (with Offline AI set up).</div>
+<div class="app">
+  <aside class="side" id="side" aria-label="Main navigation"></aside>
+  <div class="scrim" id="scrim" data-a="menu"></div>
+  <div class="wrap">
+    <header class="top"><button class="ib" data-a="menu" aria-label="Open menu" id="mb"></button><div class="logo" id="toplogo"></div></header>
+    <main id="main" aria-live="polite"></main>
+  </div>
+</div>
+<div id="lb" hidden></div>
+<div class="toast" id="toast" role="status"></div>
+<noscript><p style="padding:24px;font-family:sans-serif">Nexa AI needs JavaScript. Please turn it on in your browser.</p></noscript>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

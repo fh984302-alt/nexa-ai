@@ -1,0 +1,652 @@
+/* Nexa AI front end. Cloud features call /api/* (Netlify Functions). No secret key lives here. */
+import { ic, logo, HERO_ILL, CHAT_ILL, EMPTY_ILL, IMG_ILL } from "./js/icons.js";
+import { esc, md, DOTS } from "./js/md.js";
+import * as db from "./js/store.js";
+import * as off from "./js/offline.js";
+import * as vis from "./js/visual.js";
+
+const $ = (s) => document.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const ago = (ts) => { const s = (Date.now() - ts) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago"; };
+const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "nexa";
+const mb = (n) => (n / 1048576).toFixed(n > 1048576 * 10 ? 0 : 1) + " MB";
+
+/* ---------- Features, shown in the menu and on the dashboard ---------- */
+// net: "net" needs internet, "both" works online and offline (with local AI), "off" works offline
+const FEAT = {
+  home: { i: "dash", t: "Dashboard", net: "off" },
+  chat: { i: "chat", t: "AI chat", d: "Ask questions, learn, write and code with an AI assistant.", net: "both" },
+  image: { i: "image", t: "Image generator", d: "Real AI images from text, with styles, sizes, HD and variations.", net: "net" },
+  video: { i: "video", t: "Video generator", d: "Plan scenes, camera moves and narration for a video.", net: "net" },
+  write: { i: "pen", t: "Writing assistant", d: "Essays, emails, CVs, captions, stories and more.", net: "net" },
+  code: { i: "code", t: "Coding assistant", d: "Write, explain, debug and refactor code.", net: "net" },
+  study: { i: "book", t: "Study assistant", d: "Explain topics, quiz yourself, plan revision.", net: "net" },
+  sum: { i: "list", t: "Text summarizer", d: "Turn long text into clear key points.", net: "net" },
+  tr: { i: "globe", t: "Translator", d: "Translate text, including Urdu and Roman Urdu.", net: "net" },
+  idea: { i: "bulb", t: "Idea generator", d: "Fresh, specific ideas for business, content and projects.", net: "net" },
+  pdf: { i: "file", t: "PDF assistant", d: "Upload a PDF, then summarize it or ask questions.", net: "net" },
+  notes: { i: "layers", t: "Notes visualizer", d: "Paste notes and see them as a mind map, key points and flashcards. Free, no AI needed.", net: "off" },
+  library: { i: "mark", t: "Library", d: "Saved images, texts and chats. Search all of it.", net: "off" },
+  history: { i: "hist", t: "Recent activity", net: "off" },
+  prefs: { i: "set", t: "Profile and settings", net: "off" },
+};
+const GROUPS = [["", ["home"]], ["Create", ["chat", "image", "video"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
+const bdg = (n) =>
+  n === "net" ? `<span class="bdg net" title="Needs internet">${ic("cloud")}Online</span>`
+  : n === "both" ? `<span class="bdg both" title="Cloud AI online. Optional local AI offline.">${ic("cloud")}Online + offline</span>`
+  : `<span class="bdg off" title="Runs on your device. No AI credit used.">${ic("check")}On your device</span>`;
+
+/* ---------- Text tools that share one layout ---------- */
+const WF = {
+  Essay: "Write a well-structured essay with an introduction, body paragraphs and a conclusion.",
+  "Blog post": "Write an engaging blog post with a title, short sections with headings and a closing call to action.",
+  Email: "Write an email with a subject line, greeting, body and sign-off.",
+  "Professional CV": "Write a professional CV in clean sections: summary, skills, experience, education. Use only the details given. Put [brackets] where a detail is missing. Never invent employers, dates or grades.",
+  "Social media caption": "Write 3 caption options with fitting hashtags, each under 60 words.",
+  "Business description": "Write a clear, persuasive business description: a one-line tagline, a short version and a long version.",
+  Story: "Write an engaging short story with a clear beginning, middle and end.",
+  Assignment: "Write a clear academic assignment answer with headings, explanations and a short conclusion.",
+  "Grammar correction": "Correct the grammar, spelling and punctuation of the text. Give the corrected text first, then a short list of the main changes.",
+  "Text summary": "Summarize the text: one-sentence overview, then 4 to 6 key points.",
+};
+const NOTONE = ["Grammar correction", "Text summary"];
+const LANGS = ["Urdu", "Roman Urdu", "English", "Arabic", "Hindi", "Persian", "Bengali", "Turkish", "Spanish", "French", "German", "Portuguese", "Italian", "Russian", "Chinese", "Japanese", "Korean"];
+const STU = {
+  write: { run: "Write", ph: "What should I write? Add the topic, audience and key points. For grammar correction, paste your text.", edit: true,
+    opts: [["type", "Write a", Object.keys(WF)], ["tone", "Tone", ["Professional", "Friendly", "Persuasive", "Casual", "Formal"]], ["len", "Length", ["Short", "Medium", "Long"]]],
+    ex: ["Follow-up email after a job interview", "Launch post for a small bakery", "Essay on why sleep matters for students"],
+    build: (o, v) => NOTONE.includes(o.type) ? `${WF[o.type]}\n\nText:\n${v}` : `${WF[o.type]} Tone: ${o.tone.toLowerCase()}. Length: ${o.len.toLowerCase()}. Return only the finished text.\n\nRequest: ${v}` },
+  code: { run: "Run", ph: "Describe what you need, or paste code to explain or fix.",
+    opts: [["task", "Task", ["Write code", "Explain code", "Debug code", "Refactor code"]], ["lang", "Language", ["JavaScript", "Python", "TypeScript", "HTML and CSS", "SQL", "Java", "C++"]]],
+    ex: ["Debounce function with an example", "Explain what a closure is", "Find the bug: for(i=0;i<=arr.length;i++)"],
+    build: (o, v) => `You are a senior ${o.lang} engineer. Task: ${o.task}. Show code in fenced blocks and keep the explanation brief.\n\n${v}` },
+  study: { run: "Start", ph: "Enter a topic, or paste your notes.",
+    opts: [["mode", "Mode", ["Explain simply", "Quiz me", "Make flashcards", "Study plan", "Summarize notes"]], ["level", "Level", ["Beginner", "School", "College"]]],
+    ex: ["Photosynthesis", "How the French Revolution began", "Basics of supply and demand"],
+    build: (o, v) => { const m = { "Explain simply": "Explain the topic with a plain definition, a real-life example and 3 key points.", "Quiz me": "Write 5 multiple-choice questions with 4 options each, then an answer key with one-line reasons.", "Make flashcards": 'Make 8 flashcards as "Q:" and "A:" pairs.', "Study plan": "Make a 5-day study plan with a daily goal and a short activity list.", "Summarize notes": "Summarize the notes: one-sentence overview, then 4 to 6 key points." }; return `You are a patient tutor for a ${o.level.toLowerCase()} learner. ${m[o.mode]}\n\n${v}`; } },
+  sum: { run: "Summarize", ph: "Paste the text you want summarized…",
+    opts: [["len", "Length", ["Short", "Medium", "Detailed"]], ["fmt", "Format", ["Key points", "Short paragraph", "TL;DR plus key points"]]],
+    ex: [], note: "No internet? Try the basic summary in Offline tools.",
+    build: (o, v) => `Summarize the text below. Length: ${o.len.toLowerCase()}. Format: ${o.fmt}. Keep the original language. Do not add facts that are not in the text.\n\n${v}` },
+  tr: { run: "Translate", ph: "Type or paste the text to translate. The language is detected for you.",
+    opts: [["to", "Translate to", LANGS], ["tone", "Style", ["Natural", "Formal", "Casual"]]],
+    ex: ["Good morning, how are you today?", "Thank you for your help with my project."],
+    build: (o, v) => `Translate the text below into ${o.to}. Style: ${o.tone.toLowerCase()}. Keep names, numbers and formatting. ${o.to === "Roman Urdu" ? "Write Urdu using English letters (Roman Urdu)." : ""} Reply with only the translation.\n\n${v}` },
+  idea: { run: "Generate ideas", ph: "What are the ideas for? Add your interests, budget or goal.",
+    opts: [["kind", "Ideas for", ["Business", "Content and videos", "School or college projects", "Names and slogans", "Gifts", "Apps and websites"]], ["count", "How many", ["5", "8", "12"]], ["vibe", "Vibe", ["Practical", "Creative", "Bold"]]],
+    ex: ["Home bakery in Lahore", "Instagram reels about studying", "Final year project in digital marketing"],
+    build: (o, v) => `Generate ${o.count} distinct, specific ${o.kind.toLowerCase()} ideas. Vibe: ${o.vibe.toLowerCase()}. For each idea give a bold title, one or two lines on why it works and one first step. Number them.\n\nTopic: ${v}` },
+};
+const REFINE = [["Shorter", "Make it shorter and tighter."], ["Longer", "Expand it with more detail."], ["More formal", "Rewrite it in a more formal tone."], ["Friendlier", "Rewrite it in a warmer, friendlier tone."], ["Fix grammar", "Fix any grammar, spelling and punctuation mistakes."]];
+const PDFT = { Summarize: "Summarize this PDF: a short overview, then the key points with page numbers when possible.", "Key points": "List the most important points in this PDF as short bullets.", "Ask a question": "", "Study notes": "Turn this PDF into clear study notes with headings, definitions and a short quiz at the end.", "Explain simply": "Explain what this PDF says in simple words for a beginner." };
+const PDF_MAX = 4 * 1024 * 1024;
+
+const ACT = { chat: ["chat", "Chat"], image: ["image", "Image"], video: ["video", "Video"], write: ["pen", "Writing"], code: ["code", "Coding"], study: ["book", "Study"], sum: ["list", "Summary"], tr: ["globe", "Translation"], idea: ["bulb", "Ideas"], pdf: ["file", "PDF"], notes: ["layers", "Notes"] };
+const ISTYLES = ["Realistic", "Cinematic", "3D", "Anime", "Digital art", "Illustration"];
+const IRATIOS = { "1:1": "Square 1:1", "16:9": "Landscape 16:9", "9:16": "Story 9:16", "4:3": "Classic 4:3", "3:4": "Portrait 3:4", "3:2": "Photo 3:2", "2:3": "Tall 2:3" };
+const VST = ["Cinematic", "Explainer", "Social ad", "Documentary"], VDU = ["15 seconds", "30 seconds", "60 seconds"];
+const OPT = { video: { style: VST[0], dur: VDU[1] } };
+const T = {};
+for (const k in STU) { OPT[k] = {}; STU[k].opts.forEach(([a, , c]) => (OPT[k][a] = c[0])); T[k] = { v: "", out: "", err: "" }; }
+const PDF = { file: null, task: "Summarize", q: "", out: "", err: "" };
+const IM = { p: "", jobs: [], busy: false, note: "", stage: "" };
+const VM = { p: "", data: null, err: "", idx: 0, el: 0, play: false };
+const LA = { state: "idle", models: [], progress: 0, text: "", err: "" };
+let draft = "", libq = "", libf = "all";
+const NV = { text: "", tab: "map" };
+
+/* ---------- Saved settings and data ---------- */
+const KEY = "nexa.v4";
+let S = { theme: "system", name: "", role: "", style: "balanced", engine: "auto", localModel: "", localReady: false, chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
+for (const k of ["acts", "chats"]) if (!Array.isArray(S[k])) S[k] = [];
+S.ip = Object.assign({ style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true }, S.ip);
+if (!ISTYLES.includes(S.ip.style)) S.ip.style = "Realistic";
+if (!IRATIOS[S.ip.ratio]) S.ip.ratio = "1:1";
+delete S.imgs;
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S, (k, v) => (k === "status" ? undefined : v))); } catch { /* storage full or blocked */ } }
+const LIB = { images: [], saved: [] };
+const URLS = new Map();
+const imgURL = (it) => { let u = URLS.get(it.id); if (!u) { u = URL.createObjectURL(it.blob); URLS.set(it.id, u); } return u; };
+async function loadLib() {
+  try {
+    const [im, sv] = await Promise.all([db.all("images"), db.all("saved")]);
+    LIB.images = im.sort((a, b) => b.ts - a.ts);
+    LIB.saved = sv.sort((a, b) => b.ts - a.ts);
+  } catch { /* ignore */ }
+  if (["image", "library", "home", "prefs"].includes(view) && !busy && !IM.busy) render();
+}
+
+let view = (location.hash || "#home").slice(1), cur = null, busy = false, ctl = null, q = "", sure = false, sureChat = false, vt = null;
+let online = navigator.onLine, cfg = null, installEvt = null;
+const chat = () => S.chats.find((c) => c.id === cur);
+function log(t, title) { S.acts.unshift({ t, title: String(title).slice(0, 70), ts: Date.now() }); S.acts = S.acts.slice(0, 80); save(); }
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2600); }
+function theme() { const r = document.documentElement; S.theme === "system" ? r.removeAttribute("data-theme") : (r.dataset.theme = S.theme); }
+const isDark = () => S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme:dark)").matches);
+const initials = () => (S.name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("") || "N").toUpperCase();
+const OFFMSG = "You are offline. This feature needs internet. Only AI chat works offline (set up Offline AI in Settings).";
+
+/* ---------- Talking to the backend ---------- */
+fetch("/api/health").then((r) => r.json()).then((j) => { cfg = j; }).catch(() => { cfg = { down: true }; }).finally(() => { if (view !== "home" && !busy) render(); });
+const svcNote = (kind) => {
+  if (!online) return `<div class="warn">${ic("wifioff")} ${OFFMSG}</div>`;
+  if (!cfg) return "";
+  if (cfg.down) return '<div class="warn">The server cannot be reached right now. Check your connection and try again.</div>';
+  if (kind === "image" && !cfg.image) return '<div class="warn">Image generation is not switched on yet. The site owner needs to add the image key in Netlify (see README).</div>';
+  if (kind !== "image" && !cfg.configured) return '<div class="warn">The AI is not switched on yet. The site owner needs to add the API key in Netlify (see README).</div>';
+  return "";
+};
+const ERRMARK = "\n[[nexa-error]]";
+function friendly(e) {
+  if (e && e.name === "AbortError") return "Stopped";
+  if (e instanceof TypeError) return navigator.onLine ? "Could not reach the server. Try again in a moment." : "You are offline. This feature needs internet.";
+  return (e && e.message) || "Something went wrong. Try again.";
+}
+async function ask(mode, messages, onText, signal, extra = {}) {
+  if (!navigator.onLine) throw new Error("You are offline. This feature needs internet.");
+  const res = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, style: S.style, messages, ...extra }), signal });
+  if (!res.ok) { let m = ""; try { m = (await res.json()).error || ""; } catch { /* ignore */ } throw new Error(m || (res.status === 413 ? "That file is too large. Use a PDF under 4 MB." : "Something went wrong. Try again.")); }
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let out = "";
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    out += dec.decode(value, { stream: true });
+    const i = out.indexOf(ERRMARK);
+    if (i >= 0) { const er = new Error("The AI stopped part way. Try again."); er.partial = out.slice(0, i); throw er; }
+    onText(out);
+  }
+  return out + dec.decode();
+}
+async function stream(mode, messages, onText, extra) {
+  busy = true; ctl = new AbortController();
+  let out = "", err = "";
+  try { out = await ask(mode, messages, (t) => { out = t; onText(t); }, ctl.signal, extra); }
+  catch (e) { if (e.partial) out = e.partial; if (!ctl.signal.aborted) err = friendly(e); }
+  busy = false; ctl = null;
+  return { out, err };
+}
+const LOCALSYS = "You are Nexa AI running offline on the user's own device. Be brief, honest and plain. Say when you are not sure. Put code in fenced blocks.";
+async function localStream(input, onText, status) {
+  busy = true; ctl = new AbortController();
+  let out = "", err = "";
+  try {
+    await off.ensureEngine(S.localModel, (p) => status(`Loading offline AI… ${Math.round(p.progress * 100)}%`));
+    out = await off.localChat(input, (t) => { out = t; onText(t); }, ctl.signal, LOCALSYS);
+  } catch (e) { if (!ctl.signal.aborted) err = (e && e.message) || "The offline AI could not run on this device."; }
+  busy = false; ctl = null;
+  return { out, err };
+}
+function chatEngine() {
+  if (S.engine === "cloud") return online ? "cloud" : "none";
+  if (S.engine === "local") return S.localReady ? "local" : "nolocal";
+  return online ? "cloud" : S.localReady ? "local" : "nolocal";
+}
+
+/* ---------- Layout pieces ---------- */
+function side() {
+  const nav = (id) => { const f = FEAT[id]; return `<button class="nav${view === id ? " on" : ""}${f.net === "net" ? " netonly" : ""}" data-a="nav" data-v="${id}"${view === id ? ' aria-current="page"' : ""}>${ic(f.i)}<span class="nl">${f.t}</span>${f.net === "net" ? `<span class="nb" title="Needs internet">${ic("cloud")}</span>` : ""}</button>`; };
+  const rec = S.chats.slice(0, 4);
+  $("#side").innerHTML = `<div class="logo">${logo("lgs")}Nexa AI</div><div class="tag">Your Intelligence. Beyond Limits.</div>
+  <div class="netpill ${online ? "on" : "off"}" role="status"><i></i>${online ? "Online" : "Offline mode"}</div>
+  <button class="nav new" data-a="newchat">${ic("plus")}New conversation</button>
+  ${GROUPS.map(([g, ids]) => (g ? `<div class="sec">${g}</div>` : "") + ids.map(nav).join("")).join("")}
+  ${rec.length ? `<div class="sec">Recent chats</div>${rec.map((c) => `<button class="rc" data-a="open" data-id="${c.id}">${ic("chat")}<span>${esc(c.title)}</span></button>`).join("")}` : ""}
+  <div class="legend">${ic("cloud")} needs internet</div>
+  <div class="sp"></div>
+  <button class="nav" data-a="flip">${ic(isDark() ? "sun" : "moon")}${isDark() ? "Light theme" : "Dark theme"}</button>
+  <button class="me" data-a="nav" data-v="prefs" aria-label="Open profile"><span class="av">${esc(initials())}</span><div><b>${esc(S.name || "Guest")}</b><span>${esc(S.role || "Nexa member")}</span></div></button>`;
+  $("#mb").innerHTML = ic("menu"); $("#toplogo").innerHTML = logo("lgt") + "Nexa AI";
+}
+const head = (id) => { const f = FEAT[id]; return `<div class="sh"><div class="ico">${ic(f.i)}</div><div><h1>${f.t}</h1><div class="mut">${f.d || ""}</div></div></div><div class="bdgrow">${bdg(f.net)}</div>`; };
+const sel = (s, k, l, c, lab) => `<label>${l}<select data-s="${s}" data-k="${k}" aria-label="${l}">${c.map((x) => `<option value="${esc(x)}"${String(OPT[s][k]) === String(x) ? " selected" : ""}>${esc((lab && lab[x]) || x)}</option>`).join("")}</select></label>`;
+const week = () => { const o = []; for (let d = 6; d >= 0; d--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - d); const s = a.getTime(), e = s + 864e5; o.push({ l: a.toLocaleDateString(undefined, { weekday: "short" }), n: S.acts.filter((x) => x.ts >= s && x.ts < e).length }); } return o; };
+const actRow = (a) => { const t = ACT[a.t] || ACT.chat; return `<div class="row"><div class="ico">${ic(t[0])}</div><span class="t">${esc(a.title)}</span><small>${t[1]} · ${ago(a.ts)}</small></div>`; };
+const noact = () => `<div class="empty">${EMPTY_ILL}<span>Nothing yet. Open a studio and your work will show up here.</span></div>`;
+const outBar = (id, hasOut) => hasOut ? `<button class="btn s" data-a="copy" data-i="tool">${ic("copy")}Copy</button><button class="btn s" data-a="sv" data-id="${id}">${ic("mark")}Save</button><button class="btn s" data-a="dlt" data-id="${id}" data-f="txt">${ic("dl")}.txt</button><button class="btn s" data-a="dlt" data-id="${id}" data-f="md">${ic("dl")}.md</button>` : "";
+
+/* ---------- Views ---------- */
+function msgH(m, i, a) {
+  const cls = m.role === "assistant" ? " md" : "";
+  const body = m.error ? `<span class="err">${esc(m.error)}</span>` : m.role === "user" ? esc(m.content) : md(m.content) || (m.status ? `<span class="mut">${esc(m.status)}</span>` : DOTS);
+  const acts = m.role === "assistant" && m.content && !busy ? `<div class="acts"><button class="ib" data-a="copy" data-i="${i}" aria-label="Copy reply" title="Copy reply">${ic("copy")}</button><button class="ib" data-a="savemsg" data-i="${i}" aria-label="Save reply" title="Save to Library">${ic("mark")}</button>${i === a.length - 1 ? `<button class="ib" data-a="regen" data-net aria-label="Regenerate reply" title="Regenerate reply">${ic("redo")}</button>` : ""}${m.via === "local" ? '<span class="via">Local AI</span>' : ""}</div>` : "";
+  return `<div class="m ${m.role === "user" ? "u" : "a"}"><div class="b${cls}" dir="auto">${body}</div>${acts}</div>`;
+}
+function tileH(j) {
+  const ar = j.ratio.replace(":", "/");
+  if (j.state === "done") return `<figure class="tile" style="aspect-ratio:${ar}"><button data-a="iopen" data-id="${j.id}" aria-label="Open image"><img alt="${esc(j.prompt)}" src="${imgURL(j.item)}"></button></figure>`;
+  if (j.state === "error") return `<div class="tile bad" style="aspect-ratio:${ar}"><div>${ic("x")}<p>${esc(j.err)}</p>${j.err !== "Stopped" ? `<button class="btn s sm" data-a="iretry" data-id="${j.id}" data-net>Try again</button>` : ""}</div></div>`;
+  return `<div class="tile wait" style="aspect-ratio:${ar}"><div>${j.state === "generating" ? '<span class="spin"></span>' : ""}<p>${j.state === "queued" ? "Waiting to start…" : "Generating"}<span class="tm" data-t0="${j.t0 || 0}"></span></p><i class="pbar"></i></div></div>`;
+}
+const tilesH = () => IM.jobs.map(tileH).join("");
+const istatH = () => { if (IM.stage) return IM.stage; const d = IM.jobs.filter((j) => j.state === "done").length, f = IM.jobs.filter((j) => j.state === "error").length; return IM.jobs.length ? `${d} of ${IM.jobs.length} ready${f ? `, ${f} failed` : ""}` : ""; };
+const NET = " data-net";
+
+const V = {
+  home() {
+    const h = new Date().getHours(), g = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", n = S.chats.reduce((a, c) => a + c.msgs.length, 0), w = week(), mx = Math.max(1, ...w.map((x) => x.n));
+    const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
+    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Chat, create images and get work done, online or offline.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="image">Create an image</button></div></div>${HERO_ILL}</section>
+    <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
+    <div class="card modecard"><div><b>${online ? "You are online" : "You are offline"}</b><div class="mut">${online ? "All features are available. Your chats, images and settings are also saved on this device." : "Cloud features are paused. Only AI chat can work offline, and only if you set up Offline AI in Settings."}${S.localReady ? " Local AI is ready." : ""}</div></div><div class="legend2">${bdg("net")}${bdg("both")}${bdg("off")}</div></div>
+    <h2>Tools</h2><div class="grid">${ids.map((id, k) => `<button class="card" style="--i:${k}" data-a="nav" data-v="${id}"><div class="ico">${ic(FEAT[id].i)}</div><b>${FEAT[id].t}</b><div class="mut">${FEAT[id].d}</div><div class="cardfoot">${bdg(FEAT[id].net)}<span class="go">Open ${ic("arrow")}</span></div></button>`).join("")}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div><h2 style="margin-top:10px">Recent activity</h2>${S.acts.slice(0, 5).map(actRow).join("") || noact()}${S.acts.length ? `<button class="btn s" data-a="nav" data-v="history">View all activity</button>` : ""}</div>
+    <div><h2 style="margin-top:10px">Last 7 days</h2><div class="card"><div class="wk" role="img" aria-label="Activity per day over the last 7 days: ${w.map((x) => x.l + " " + x.n).join(", ")}">${w.map((x) => `<div><b>${x.n}</b><i class="${x.n ? "" : "z"}" style="height:${x.n ? Math.max(8, (x.n / mx) * 80) : 4}px"></i><span>${x.l}</span></div>`).join("")}</div></div></div></div>`;
+  },
+  chat() {
+    const c = chat(), ms = c ? c.msgs : [], eng = chatEngine();
+    const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Cloud AI</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}Local AI, offline (basic)</span>` : "";
+    const blocked = eng === "none" ? "Cloud chat needs internet. Connect to chat, or read your saved chats in the Library." : eng === "nolocal" ? "Offline AI is not set up. Connect to the internet, then set it up in Settings. Saved chats are still readable." : "";
+    return `<div class="chatw">${eng === "cloud" ? svcNote("chat") : ""}${ms.length ? `<div class="chead"><b>${esc(c.title)}</b><div class="bar"><button class="btn s sm" data-a="export">${ic("dl")}<span>Export</span></button><button class="btn s sm" data-a="newchat">${ic("plus")}<span>New chat</span></button><button class="btn sm ${sureChat ? "d" : "s"}" data-a="clearchat">${ic("trash")}<span>${sureChat ? "Tap again to clear" : "Clear conversation"}</span></button></div></div>` : ""}
+    <div id="msgs" class="msgs">${ms.length ? ms.map((m, i) => msgH(m, i, ms)).join("") : `<div class="cta">${CHAT_ILL}<h1>How can I help?</h1><p class="mut" style="margin:0">Ask a question, get a draft or work through a problem.</p>${blocked ? "" : `<div class="chips" style="justify-content:center">${["Explain quantum computing simply", "Draft a polite follow-up email", "Plan a 3-day study schedule"].map((t) => `<button class="chip" data-a="chip" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>`}</div>`}</div>
+    ${blocked ? `<div class="warn">${ic("wifioff")} ${blocked}</div>` : ""}
+    <div class="eng">${engLine}</div>
+    <div class="comp"><textarea id="inp" rows="2" dir="auto" placeholder="${blocked ? "Chat is unavailable right now" : "Message Nexa AI (Enter to send, Shift+Enter for a new line)"}" aria-label="Message"${blocked ? " disabled" : ""}>${esc(draft)}</textarea><button class="ib g" data-a="${busy ? "stop" : "send"}" aria-label="${busy ? "Stop" : "Send"}"${blocked ? " disabled" : ""}>${ic(busy ? "stop" : "send")}</button></div></div>`;
+  },
+  image() {
+    const P2 = S.ip, o = { style: P2.style, ratio: P2.ratio, quality: P2.quality, n: String(P2.n) };
+    OPT.image = o;
+    const g = LIB.images.slice(0, 12);
+    return `<div class="studio wide">${head("image")}${svcNote("image")}
+    <div class="opts">${sel("image", "style", "Style", ISTYLES)}${sel("image", "ratio", "Aspect ratio", Object.keys(IRATIOS), IRATIOS)}${sel("image", "quality", "Quality", ["standard", "hd"], { standard: "Standard (1024 px)", hd: "HD (1536 px, slower)" })}${sel("image", "n", "Variations", ["1", "2", "3", "4"])}</div>
+    <label class="switch"><input type="checkbox" id="enh" ${P2.enh ? "checked" : ""}><span class="sl"></span><span><b>Improve my prompt with AI</b><br><small class="mut">Adds lighting, composition and detail for sharper, richer images.</small></span></label>
+    <textarea id="ipr" rows="4" dir="auto" placeholder="A lighthouse on a cliff at sunrise, seagulls, soft clouds" aria-label="Image description">${esc(IM.p)}</textarea>
+    <div class="chips">${["A cozy reading nook with plants", "Futuristic city skyline at dusk", "A baker shaping dough, morning light"].map((t) => `<button class="chip" data-a="ifill" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+    <div class="bar"><button class="btn" data-a="${IM.busy ? "stop" : "igen"}"${IM.busy ? "" : NET}>${ic(IM.busy ? "stop" : "wand")}${IM.busy ? "Stop" : "Generate"}</button></div>
+    <p class="note">Real images from an AI image model. Each image uses a little of the site owner's credit. Generating takes about 5 to 30 seconds.</p>
+    ${IM.note ? `<div class="warn">${esc(IM.note)}</div>` : ""}<div id="istat" class="istat" aria-live="polite">${esc(istatH())}</div>
+    <div id="tiles" class="tiles">${tilesH()}</div>
+    <h2>Image history</h2>${g.length ? `<div class="gal">${g.map((x) => `<button data-a="iopen" data-id="${x.id}" aria-label="Open image: ${esc(x.prompt)}"><img alt="" loading="lazy" src="${imgURL(x)}"></button>`).join("")}</div>${LIB.images.length > 12 ? `<div class="bar"><button class="btn s sm" data-a="nav" data-v="library">See all ${LIB.images.length} in Library</button></div>` : ""}` : `<div class="empty">${IMG_ILL}<span>Your images are saved on this device, so you can open them offline.</span></div>`}</div>`;
+  },
+  video() {
+    return `<div class="studio">${head("video")}${svcNote("chat")}
+    <div class="opts">${sel("video", "style", "Style", VST)}${sel("video", "dur", "Length", VDU)}</div>
+    <textarea id="vpr" rows="4" dir="auto" placeholder="A 30-second ad for a new reusable water bottle" aria-label="Video idea">${esc(VM.p)}</textarea>
+    <div class="chips">${["Product teaser for a coffee brand", "How rainbows form, for kids", "A day in the life of a baker"].map((t) => `<button class="chip" data-a="vfill" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+    <div class="bar"><button class="btn" data-a="${busy ? "stop" : "vgen"}"${busy ? "" : NET}>${ic(busy ? "stop" : "video")}${busy ? "Stop" : "Generate storyboard"}</button></div>
+    <p class="note">This plans the video (scenes, camera, narration) and plays a timed preview. It does not render a video file.</p>
+    ${busy && view === "video" ? `<div class="shim" style="aspect-ratio:16/9;max-width:640px;margin-top:14px">Planning your scenes…</div>` : VM.err ? `<div class="warn err" style="margin-top:14px">${esc(VM.err)}</div>` : VM.data ? `<h2>${esc(VM.data.title)}</h2><div id="player" style="max-width:720px">${playerH()}</div>
+    <div class="grid">${VM.data.scenes.map((s, i) => `<button class="card sc${i === VM.idx ? " on" : ""}" style="--i:${i}" data-a="vseek" data-i="${i}"><span class="pill">Scene ${i + 1}</span><span class="pill">${s.seconds}s</span><b style="display:block;margin-top:8px">${esc(s.title)}</b><div class="mut" style="font-size:14px">${esc(s.visual)}</div></button>`).join("")}</div><div class="bar"><button class="btn s" data-a="vcopy">${ic("copy")}Copy shot list</button></div>` : ""}</div>`;
+  },
+  pdf() {
+    const f = PDF.file;
+    return `<div class="studio">${head("pdf")}${svcNote("chat")}
+    <div class="opts"><label>What should I do?<select id="pdft" aria-label="PDF task">${Object.keys(PDFT).map((x) => `<option${PDF.task === x ? " selected" : ""}>${x}</option>`).join("")}</select></label></div>
+    <label class="drop" id="drop" for="pdff"><span class="ico">${ic("up")}</span><b>${f ? esc(f.name) : "Choose a PDF or drop it here"}</b><span class="mut">${f ? mb(f.size) + " ready" : "PDF files up to 4 MB"}</span></label><input type="file" id="pdff" accept="application/pdf,.pdf" hidden>
+    <textarea id="pdfq" rows="3" dir="auto" placeholder="${PDF.task === "Ask a question" ? "Type your question about the PDF" : "Optional: add a question or an instruction"}" aria-label="Question about the PDF">${esc(PDF.q)}</textarea>
+    <div class="bar"><button class="btn" data-a="${busy ? "stop" : "pdfrun"}"${busy ? "" : NET}>${ic(busy ? "stop" : "file")}${busy ? "Stop" : "Read PDF"}</button>${PDF.out && !busy ? outBar("pdf", true) : ""}</div>
+    <p class="note">Answers use only what is inside the PDF. Your file is sent to the AI to read it and is not stored on the server.</p>
+    <div class="card out b md" id="tout" dir="auto">${PDF.err ? `<span class="err">${esc(PDF.err)}</span>` : PDF.out ? md(PDF.out) : busy ? DOTS : '<span class="mut">Results appear here.</span>'}</div></div>`;
+  },
+  library() {
+    const f = [["all", "All"], ["images", "Images"], ["texts", "Saved texts"], ["chats", "Chats"]];
+    return `<h1>Your <span class="gt">Library</span></h1><p class="mut">Everything you saved lives on this device and works offline. ${bdg("off")}</p>
+    <div class="searchbox">${ic("search")}<input type="text" id="lq" placeholder="Search images, texts and chats" value="${esc(libq)}" aria-label="Search the library"></div>
+    <div class="tabs">${f.map(([k, l]) => `<button class="chip${libf === k ? " on" : ""}" data-a="libf" data-f="${k}">${l}</button>`).join("")}</div><div id="libres">${libH()}</div>`;
+  },
+  history() {
+    const l = S.chats.filter((c) => c.title.toLowerCase().includes(q.toLowerCase()));
+    return `<h1>Recent <span class="gt">activity</span></h1><p class="mut">Everything you have made in Nexa AI on this device. ${bdg("off")}</p>
+    <h2>Activity</h2>${S.acts.map(actRow).join("") || noact()}
+    <h2>Conversations</h2><input type="text" id="q" placeholder="Search conversations" value="${esc(q)}" aria-label="Search conversations" style="margin-bottom:12px">${l.map((c) => `<div class="row"><button class="t" data-a="open" data-id="${c.id}">${esc(c.title)}<div class="mut" style="font-size:12px">${new Date(c.ts).toLocaleString()} · ${c.msgs.length} messages</div></button><button class="ib" data-a="del" data-id="${c.id}" aria-label="Delete conversation">${ic("trash")}</button></div>`).join("") || '<p class="mut">No conversations yet.</p>'}`;
+  },
+  prefs() {
+    return `<h1>Profile and <span class="gt">settings</span></h1><p class="mut">${bdg("off")}</p>
+    <div class="card" style="margin-top:16px"><div class="pf"><span class="av">${esc(initials())}</span><div><input type="text" id="nm" maxlength="40" placeholder="Your name" value="${esc(S.name)}" aria-label="Your name"><input type="text" id="rl" maxlength="40" placeholder="Role, for example Student" value="${esc(S.role)}" aria-label="Your role" style="margin-top:8px"></div></div></div>
+    <h2>Answer style</h2><div class="tabs">${[["concise", "Concise"], ["balanced", "Balanced"], ["detailed", "Detailed"]].map(([k, l]) => `<button class="chip${S.style === k ? " on" : ""}" data-a="style" data-t="${k}">${l}</button>`).join("")}</div>
+    <h2>Theme</h2><div class="tabs">${["system", "dark", "light"].map((t) => `<button class="chip${S.theme === t ? " on" : ""}" data-a="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
+    <h2>Chat engine</h2><select id="eng" aria-label="Chat engine" style="max-width:420px"><option value="auto"${S.engine === "auto" ? " selected" : ""}>Automatic: cloud when online, local AI when offline</option><option value="cloud"${S.engine === "cloud" ? " selected" : ""}>Cloud AI only (needs internet)</option><option value="local"${S.engine === "local" ? " selected" : ""}>Local AI only (works offline)</option></select>
+    <h2>Offline AI (beta)</h2><div class="card" id="laBox">${laH()}</div>
+    <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
+    <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
+    <h2>Data</h2><p class="mut">Everything is stored only on this device. Messages you send are processed by an AI service to generate replies. The offline AI model is kept until you remove it above.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
+  },
+};
+function studio(id) {
+  const c = STU[id], t = T[id], w = !!c.edit;
+  const outH = w ? `<textarea id="wout" class="wout" rows="14" dir="auto" aria-label="Generated text. You can edit it." placeholder="Your text appears here. You can edit it before copying.">${esc(t.out)}</textarea>${t.err ? `<div class="warn err" style="margin-top:10px">${esc(t.err)}</div>` : ""}`
+    : `<div class="card out b md" id="tout" dir="auto">${t.err ? `<span class="err">${esc(t.err)}</span>` : t.out ? md(t.out) : busy ? DOTS : '<span class="mut">Results appear here.</span>'}</div>`;
+  return `<div class="studio">${head(id)}${svcNote("chat")}<div class="opts">${c.opts.map(([k, l, ch]) => sel(id, k, l, ch)).join("")}</div>
+  <textarea id="tin" rows="6" dir="auto" placeholder="${esc(c.ph)}" aria-label="Input">${esc(t.v)}</textarea>${c.note ? `<p class="note">${c.note}</p>` : ""}
+  ${c.ex.length ? `<div class="chips">${c.ex.map((x) => `<button class="chip" data-a="fill" data-t="${esc(x)}">${esc(x)}</button>`).join("")}</div>` : ""}
+  <div class="bar"><button class="btn" data-a="${busy ? "stop" : "trun"}"${busy ? "" : NET}>${ic(busy ? "stop" : FEAT[id].i)}${busy ? "Stop" : c.run}</button>${t.out && !busy ? outBar(id, true) : ""}</div>
+  ${w && t.out && !busy ? `<div class="chips">${REFINE.map(([l, x]) => `<button class="chip" data-a="refine" data-t="${esc(x)}"${NET}>${l}</button>`).join("")}</div>` : ""}${outH}</div>`;
+}
+for (const k in STU) V[k] = () => studio(k);
+
+/* ---------- Notes visualizer (free: runs fully in the browser) ---------- */
+function nvH() {
+  if (!NV.text.trim()) return `<div class="empty">${EMPTY_ILL}<span>Paste your notes above. Headings, bullets and "term: meaning" lines work best.</span></div>`;
+  if (NV.tab === "map") { const r = vis.parseNotes(NV.text); return `<div class="mm">${vis.mindmapSVG(r.root)}</div>${r.truncated ? '<p class="note">Your notes are long, so the map shows the first part.</p>' : ""}${!r.structured ? '<p class="note">Tip: add headings (# Title) and bullets (- point) for a neater map.</p>' : ""}`; }
+  if (NV.tab === "points") { const k = vis.keyPoints(NV.text, 6); return k.length ? `<ol class="kp">${k.map((x) => `<li dir="auto">${esc(x)}</li>`).join("")}</ol><p class="note">The most important sentences, picked from your own notes.</p>` : '<p class="mut">Add a few full sentences.</p>'; }
+  if (NV.tab === "cards") { const c = vis.flashcards(NV.text); return c.length ? `<div class="fcs">${c.map((x) => `<button class="fc" data-a="fcflip"><small>Question</small><b dir="auto">${esc(x.q)}</b><span class="ans" dir="auto">${esc(x.a)}</span></button>`).join("")}</div><p class="note">Tap a card to see the answer.</p>` : '<p class="mut">No flashcards found. Write lines like "Term: meaning" to make them.</p>'; }
+  const k = vis.keywords(NV.text); return k.length ? `<div class="chips">${k.map(([w, n]) => `<span class="pill kw">${esc(w)} <b>${n}</b></span>`).join("")}</div>` : '<p class="mut">Add more text.</p>';
+}
+async function nvPng() {
+  const svg = vis.mindmapSVG(vis.parseNotes(NV.text).root), u = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })), im = new Image();
+  im.onload = () => { const sc = Math.min(2, 8000 / im.width), c = document.createElement("canvas"); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); c.toBlob((b) => { if (b) dl("nexa-mindmap.png", b); URL.revokeObjectURL(u); }, "image/png"); };
+  im.onerror = () => toast("Could not make the picture."); im.src = u;
+}
+V.notes = () => `<div class="studio wide">${head("notes")}
+  <textarea id="nvin" rows="9" dir="auto" placeholder="Paste your notes here…" aria-label="Your notes">${esc(NV.text)}</textarea>
+  <div class="chips"><button class="chip" data-a="nvex">Load an example</button></div>
+  <div class="tabs">${[["map", "Mind map"], ["points", "Key points"], ["cards", "Flashcards"], ["keys", "Keywords"]].map(([k, l]) => `<button class="chip${NV.tab === k ? " on" : ""}" data-a="nvtab" data-t="${k}">${l}</button>`).join("")}</div>
+  <div id="nvout">${nvH()}</div>
+  <div class="bar"><button class="btn s" data-a="nvsave">${ic("mark")}Save notes</button><button class="btn s" data-a="nvsvg">${ic("dl")}Mind map .svg</button><button class="btn s" data-a="nvpng">${ic("dl")}Mind map .png</button></div>
+  <p class="note">Free and private. This runs on your device, uses no AI and has no limit.</p></div>`;
+
+function libMatches() {
+  const k = libq.trim().toLowerCase(), has = (...s) => !k || s.some((x) => String(x || "").toLowerCase().includes(k));
+  return {
+    images: LIB.images.filter((x) => has(x.prompt, x.enhanced, x.style)),
+    texts: LIB.saved.filter((x) => has(x.title, x.body, x.tool)),
+    chats: S.chats.filter((c) => has(c.title, ...c.msgs.map((m) => m.content))),
+  };
+}
+function libH() {
+  const m = libMatches(), sh = (k) => libf === "all" || libf === k;
+  const parts = [];
+  if (sh("images") && m.images.length) parts.push(`<h2>Images (${m.images.length})</h2><div class="gal">${m.images.map((x) => `<button data-a="iopen" data-id="${x.id}" aria-label="Open image: ${esc(x.prompt)}"><img alt="" loading="lazy" src="${imgURL(x)}"></button>`).join("")}</div>`);
+  if (sh("texts") && m.texts.length) parts.push(`<h2>Saved texts (${m.texts.length})</h2>${m.texts.map((x) => `<div class="row"><div class="ico">${ic((ACT[x.tool] || ACT.write)[0])}</div><button class="t" data-a="topen" data-id="${x.id}">${esc(x.title)}<div class="mut" style="font-size:12px">${(ACT[x.tool] || ACT.write)[1]} · ${ago(x.ts)}</div></button><button class="ib" data-a="tdel" data-id="${x.id}" aria-label="Delete saved text">${ic("trash")}</button></div>`).join("")}`);
+  if (sh("chats") && m.chats.length) parts.push(`<h2>Chats (${m.chats.length})</h2>${m.chats.map((c) => `<div class="row"><div class="ico">${ic("chat")}</div><button class="t" data-a="open" data-id="${c.id}">${esc(c.title)}<div class="mut" style="font-size:12px">${ago(c.ts)} · ${c.msgs.length} messages</div></button><button class="ib" data-a="del" data-id="${c.id}" aria-label="Delete conversation">${ic("trash")}</button></div>`).join("")}`);
+  return parts.join("") || `<div class="empty">${EMPTY_ILL}<span>${libq ? "Nothing matches your search." : "Nothing saved yet. Use Save on a result, or generate an image."}</span></div>`;
+}
+function laH() {
+  const gpu = off.hasWebGPU(), ready = S.localReady && S.localModel;
+  const intro = `<p class="mut" style="margin-top:0">Runs a small AI model on your own device so chat can work without internet. It is slower and less accurate than the cloud AI. Best on a recent computer with a modern Chrome or Edge.</p>`;
+  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} Ready: ${esc(S.localModel)}</div><div class="bar"><button class="btn s" data-a="laRemove">Remove from this device</button></div>`;
+  if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Starting…")} Keep this tab open.</p>`;
+  if (!gpu) return `${intro}<div class="warn">This browser does not support WebGPU, so Offline AI cannot run here. Try Chrome or Edge on a computer.</div>`;
+  if (LA.state === "choose") return `${intro}${LA.models.length ? LA.models.map((m) => `<div class="row"><div class="ico">${ic("cpu")}</div><span class="t">${esc(m.label)}<div class="mut" style="font-size:12px">Needs about ${m.vramMB} MB of graphics memory. The download is large, so use Wi-Fi.</div></span><button class="btn sm" data-a="laGet" data-id="${esc(m.id)}"${NET}>Download</button></div>`).join("") : '<div class="warn">No small model was found in the library list.</div>'}`;
+  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup"${NET}>${ic("cpu")}${LA.state === "listing" ? "Checking…" : "Set up offline AI"}</button></div><p class="note">Needs internet once, to download the model. Then it works offline.</p>`;
+}
+function playerH() {
+  const d = VM.data; if (!d) return "";
+  const sc = d.scenes[VM.idx], tot = d.scenes.reduce((a, s) => a + s.seconds, 0), done = d.scenes.slice(0, VM.idx).reduce((a, s) => a + s.seconds, 0) + VM.el;
+  return `<div class="stage" style="background:linear-gradient(135deg,hsl(${(VM.idx * 55 + 255) % 360} 62% 34%),hsl(${(VM.idx * 55 + 200) % 360} 70% 26%))"><div><small>Scene ${VM.idx + 1} of ${d.scenes.length} · ${esc(sc.camera)}</small><h3>${esc(sc.title)}</h3><p>${esc(sc.visual)}</p></div><div class="cap">${esc(sc.narration)}</div></div>
+  <div class="prog" aria-hidden="true"><i style="width:${Math.min(100, (done / tot) * 100).toFixed(1)}%"></i></div>
+  <div class="bar" style="margin:0 0 4px"><button class="btn s" data-a="vplay">${ic(VM.play ? "pause" : "play")}${VM.play ? "Pause" : "Play animatic"}</button><span class="mut" style="align-self:center">${Math.floor(done)}s of ${tot}s</span></div>`;
+}
+
+function render(anim) {
+  if (!V[view]) view = "home";
+  side();
+  const m = $("#main");
+  m.style.padding = view === "chat" ? "20px max(clamp(16px,4vw,48px),env(safe-area-inset-right,0px)) 12px max(clamp(16px,4vw,48px),env(safe-area-inset-left,0px))" : "";
+  m.innerHTML = V[view]();
+  if (anim) { m.classList.remove("in"); void m.offsetWidth; m.classList.add("in"); }
+  const s = $("#msgs"); if (s) s.scrollTop = s.scrollHeight;
+  if (view === "prefs") db.usage().then((u) => { const e = $("#stor"); if (e) e.textContent = u ? `Using ${mb(u.used)} of about ${mb(u.quota)} available on this device.` : "Storage details are not available in this browser."; });
+}
+function vstop() { clearInterval(vt); vt = null; VM.play = false; }
+function go(v) { if (v !== view) vstop(); view = v; sure = false; sureChat = false; if (location.hash !== "#" + v) location.hash = v; $("#side").classList.remove("open"); $("#scrim").classList.remove("open"); render(true); $("#main").scrollTop = 0; }
+addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== view) { if (v !== "video") vstop(); view = v; render(true); } });
+
+/* ---------- Online and offline ---------- */
+function setNet() {
+  online = navigator.onLine;
+  document.body.classList.toggle("offline", !online);
+  $("#netbar").hidden = online;
+  if (!online) toast("You are offline. Only AI chat can work offline.");
+  else if (!cfg || cfg.down) fetch("/api/health").then((r) => r.json()).then((j) => { cfg = j; }).catch(() => {});
+  if (!busy && !IM.busy) render(); else side();
+}
+addEventListener("online", setNet); addEventListener("offline", setNet);
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (view === "prefs") render(); });
+
+/* ---------- Chat ---------- */
+function paint(a) { const e = document.querySelector("#msgs .m:last-child .b"); if (e) { e.innerHTML = a.error ? `<span class="err">${esc(a.error)}</span>` : md(a.content) || (a.status ? `<span class="mut">${esc(a.status)}</span>` : DOTS); const s = $("#msgs"); s.scrollTop = s.scrollHeight; } }
+async function runChat(c) {
+  const a = c.msgs[c.msgs.length - 1], input = c.msgs.slice(0, -1).filter((m) => m.content && !m.error).map((m) => ({ role: m.role, content: m.content }));
+  const eng = chatEngine(); a.via = eng;
+  const upd = (t) => { a.content = t; a.status = ""; if (view === "chat" && cur === c.id) paint(a); };
+  const r = eng === "local" ? await localStream(input.slice(-8), upd, (s) => { a.status = s; if (view === "chat" && cur === c.id) paint(a); }) : await stream("chat", input, upd);
+  a.content = r.out; a.status = ""; if (r.err) a.error = r.err; if (!a.content && !a.error) c.msgs.pop();
+  save(); if (view === "chat" && cur === c.id) render();
+}
+function send(text) {
+  text = (text || "").trim(); if (!text || busy) return;
+  const eng = chatEngine(); if (eng === "none" || eng === "nolocal") return toast(eng === "none" ? OFFMSG : "Offline AI is not set up yet. See Settings.");
+  let c = chat(); if (!c) { c = { id: uid(), title: text.slice(0, 48), msgs: [], ts: Date.now() }; S.chats.unshift(c); cur = c.id; }
+  draft = ""; c.msgs.push({ role: "user", content: text }, { role: "assistant", content: "" }); c.ts = Date.now(); log("chat", text); view = "chat"; render(); runChat(c);
+}
+
+/* ---------- Text tools ---------- */
+async function runStudio(extra) {
+  const id = view, c = STU[id], v = ($("#tin") || { value: "" }).value.trim();
+  if (busy || (!extra && !v)) return;
+  const t = T[id]; t.v = v; let prompt;
+  if (extra) { const base = (($("#wout") || {}).value || t.out).trim(); if (!base) return; prompt = `Revise the text below. ${extra} Return only the revised text.\n\n${base}`; } else prompt = c.build(OPT[id], v);
+  t.out = ""; t.err = ""; render();
+  const r = await stream("tool", [{ role: "user", content: prompt }], (x) => { t.out = x; if (view !== id) return; const e = $("#tout") || $("#wout"); if (e) { if (c.edit) e.value = x; else e.innerHTML = md(x); } });
+  t.out = r.out; t.err = r.err; if (r.out) { S.runs++; log(id, extra ? "Refined: " + (v || "text") : v); } save(); if (view === id) render();
+}
+const currentOut = (id) => id === "pdf" ? PDF.out : id === "write" && $("#wout") ? $("#wout").value : (T[id] || {}).out || "";
+function saveText(id) {
+  const body = currentOut(id).trim(); if (!body) return;
+  const title = (id === "pdf" ? (PDF.file ? PDF.file.name : "PDF") : T[id].v || FEAT[id].t).replace(/\s+/g, " ").slice(0, 60);
+  const it = { id: uid(), kind: "text", tool: id, title, body, ts: Date.now() };
+  db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full."));
+}
+async function runPdf() {
+  if (busy) return; if (!PDF.file) return toast("Choose a PDF first.");
+  const q = ($("#pdfq") || { value: "" }).value.trim(); PDF.q = q;
+  if (PDF.task === "Ask a question" && !q) return toast("Type your question about the PDF.");
+  const instr = PDF.task === "Ask a question" ? q : PDFT[PDF.task] + (q ? ` Also: ${q}` : "");
+  PDF.out = ""; PDF.err = ""; render();
+  const r = await stream("pdf", [{ role: "user", content: instr }], (x) => { PDF.out = x; const e = $("#tout"); if (e && view === "pdf") e.innerHTML = md(x); }, { pdf: PDF.file.b64 });
+  PDF.out = r.out; PDF.err = r.err; if (r.out) { S.runs++; log("pdf", `${PDF.file.name}: ${PDF.task}`); } save(); if (view === "pdf") render();
+}
+function takePdf(f) {
+  if (!f) return;
+  if (f.type !== "application/pdf" && !/\.pdf$/i.test(f.name)) return toast("Please choose a PDF file.");
+  if (f.size > PDF_MAX) return toast("That PDF is over 4 MB. Try a smaller file or fewer pages.");
+  const r = new FileReader();
+  r.onload = () => { PDF.file = { name: f.name, size: f.size, b64: String(r.result).split(",")[1] }; PDF.out = ""; PDF.err = ""; if (view === "pdf") render(); };
+  r.onerror = () => toast("That file could not be read.");
+  r.readAsDataURL(f);
+}
+
+/* ---------- Image generator ---------- */
+const rnd = () => Math.floor(Math.random() * 2147483647);
+async function enhancePrompt(v, style, signal) {
+  const r = await ask("tool", [{ role: "user", content: `Rewrite this idea as one detailed prompt for an AI image model. Keep the subject and every detail the user gave. Add composition, lighting, setting, mood and fine detail. Style: ${style}. Maximum 80 words. No quotation marks, no text inside the image, no preamble. Reply with only the prompt.\n\nIdea: ${v}` }], () => {}, signal);
+  const t = r.trim().replace(/^["']+|["']+$/g, "").slice(0, 900);
+  if (t.length < 10) throw new Error("empty");
+  return t;
+}
+function tiles() { const t = $("#tiles"); if (t) t.innerHTML = tilesH(); const s = $("#istat"); if (s) s.textContent = istatH(); }
+setInterval(() => { document.querySelectorAll(".tm[data-t0]").forEach((e) => { const t0 = +e.dataset.t0; e.textContent = t0 ? ` · ${Math.floor((Date.now() - t0) / 1000)}s` : ""; }); }, 500);
+async function genJob(j) {
+  j.state = "generating"; j.t0 = Date.now(); j.err = ""; tiles();
+  try {
+    const res = await fetch("/api/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: j.final, style: j.style, ratio: j.ratio, quality: j.quality, seed: j.seed }), signal: ctl && ctl.signal });
+    if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch { /* ignore */ } throw new Error(m || "Image generation failed. Try again."); }
+    const blob = await res.blob();
+    if (!blob.type.startsWith("image/")) throw new Error("The image service sent something unexpected. Try again.");
+    const it = { id: j.id, blob, mime: blob.type, prompt: j.prompt, enhanced: j.enhanced, final: j.final, style: j.style, ratio: j.ratio, quality: j.quality, seed: Number(res.headers.get("x-nexa-seed")) || j.seed, model: res.headers.get("x-nexa-model") || "", provider: res.headers.get("x-nexa-provider") || "", size: res.headers.get("x-nexa-size") || "", ts: Date.now() };
+    LIB.images.unshift(it); j.item = it; j.state = "done"; S.runs++; log("image", j.prompt);
+    db.put("images", it).then(() => db.keepSafe()).catch(() => { IM.note = "This image could not be saved on your device (storage may be full). Download it now."; });
+    while (LIB.images.length > 60) { const old = LIB.images.pop(); db.del("images", old.id).catch(() => {}); const u = URLS.get(old.id); if (u) { URL.revokeObjectURL(u); URLS.delete(old.id); } }
+  } catch (e) { j.state = "error"; j.err = friendly(e); }
+  save(); tiles();
+}
+async function startJobs(o) {
+  IM.busy = true; IM.stage = ""; ctl = new AbortController();
+  IM.jobs = Array.from({ length: o.n }, () => ({ id: uid(), state: "queued", seed: rnd(), prompt: o.prompt, enhanced: o.enhanced, final: o.final, style: o.style, ratio: o.ratio, quality: o.quality, t0: 0 }));
+  render();
+  await Promise.all(IM.jobs.map((j, i) => new Promise((r) => setTimeout(r, i * 500)).then(() => (ctl && ctl.signal.aborted ? ((j.state = "error"), (j.err = "Stopped")) : genJob(j)))));
+  IM.busy = false; ctl = null; tiles(); if (view === "image") render();
+}
+async function runImage() {
+  if (IM.busy) return;
+  const v = (($("#ipr") || {}).value || IM.p).trim();
+  if (v.length < 3) return toast("Describe the image first.");
+  const P2 = S.ip; IM.p = v; IM.note = ""; IM.busy = true; IM.jobs = []; IM.stage = P2.enh ? "Improving your prompt…" : ""; ctl = new AbortController(); render();
+  let enhanced = "", final = v;
+  if (P2.enh) {
+    try { enhanced = await enhancePrompt(v, P2.style, ctl.signal); final = enhanced; }
+    catch (e) { if (ctl.signal.aborted) { IM.busy = false; IM.stage = ""; ctl = null; return render(); } IM.note = "The prompt improver was skipped, so your original words were used."; }
+  }
+  await startJobs({ prompt: v, enhanced, final, style: P2.style, ratio: P2.ratio, quality: P2.quality, n: P2.n });
+}
+function retryJob(id) {
+  const j = IM.jobs.find((x) => x.id === id); if (!j || IM.busy || !online) return;
+  IM.busy = true; ctl = new AbortController(); render(); genJob(j).then(() => { IM.busy = false; ctl = null; if (view === "image") render(); });
+}
+const imgItem = (id) => LIB.images.find((x) => x.id === id);
+const imgName = (it) => `nexa-${slug(it.prompt)}-${it.seed}.${it.mime === "image/png" ? "png" : it.mime === "image/webp" ? "webp" : "jpg"}`;
+function openLB(html) { const b = $("#lb"); b.innerHTML = `<div class="lbw" data-a="lbclose"><div class="lbc" role="dialog" aria-modal="true">${html}</div></div>`; b.hidden = false; const x = b.querySelector(".lbx"); if (x) x.focus(); }
+function closeLB() { const b = $("#lb"); b.hidden = true; b.innerHTML = ""; }
+function lbImage(it) {
+  openLB(`<button class="ib lbx" data-a="lbclose" aria-label="Close">${ic("x")}</button><img class="lbimg" src="${imgURL(it)}" alt="${esc(it.prompt)}"><div class="lbi"><p class="pr" dir="auto">${esc(it.prompt)}</p>${it.enhanced ? `<details><summary>Improved prompt</summary><p class="mut" dir="auto">${esc(it.enhanced)}</p></details>` : ""}<p class="mut small">${esc(it.style)} · ${esc(it.ratio)} · ${esc(it.size || "")} · ${it.quality === "hd" ? "HD" : "Standard"}${it.provider ? " · " + esc(it.provider) : ""} · seed ${it.seed}</p>
+  <div class="bar"><button class="btn" data-a="idl" data-id="${it.id}">${ic("dl")}Download</button><button class="btn s" data-a="ivar" data-id="${it.id}"${NET}>${ic("layers")}More like this</button><button class="btn s" data-a="icopy" data-id="${it.id}">${ic("copy")}Copy prompt</button><button class="btn s" data-a="iuse" data-id="${it.id}">${ic("wand")}Reuse prompt</button><button class="btn s" data-a="idel" data-id="${it.id}">${ic("trash")}Delete</button></div></div>`);
+}
+function lbText(it) {
+  openLB(`<button class="ib lbx" data-a="lbclose" aria-label="Close">${ic("x")}</button><div class="lbi"><h2 style="margin-top:0" dir="auto">${esc(it.title)}</h2><div class="md lbtext" dir="auto">${md(it.body)}</div><div class="bar"><button class="btn s" data-a="tcopy" data-id="${it.id}">${ic("copy")}Copy</button><button class="btn s" data-a="tdl" data-id="${it.id}">${ic("dl")}Download .md</button><button class="btn s" data-a="tdel" data-id="${it.id}">${ic("trash")}Delete</button></div></div>`);
+}
+
+/* ---------- Video ---------- */
+function parseJ(t) { const m = String(t).match(/\{[\s\S]*\}/); if (!m) return null; try { return JSON.parse(m[0]); } catch { return null; } }
+async function runVideo() {
+  const v = (($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
+  VM.p = v; VM.err = ""; VM.data = null; vstop(); VM.idx = 0; VM.el = 0; const o = OPT.video; render();
+  const r = await stream("video", [{ role: "user", content: `Plan a ${o.dur} ${o.style.toLowerCase()} video about: ${v}\nReply with only JSON in this shape: {"title":"short title","scenes":[{"title":"","visual":"what we see, one sentence","camera":"shot type or move","narration":"voice-over line","seconds":5}]}\nUse 4 to 6 scenes whose seconds add up to about ${parseInt(o.dur)}.` }], () => {});
+  const j = parseJ(r.out);
+  const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((s) => s && s.title).map((s) => ({ title: String(s.title), visual: String(s.visual || ""), camera: String(s.camera || "Medium shot"), narration: String(s.narration || ""), seconds: Math.min(15, Math.max(2, Math.round(Number(s.seconds)) || 5)) })) : [];
+  if (sc.length) { VM.data = { title: String(j.title || "Storyboard"), scenes: sc }; S.runs++; log("video", v); save(); } else if (r.err) VM.err = r.err; else if (r.out) VM.err = "No storyboard came back. Try rephrasing your idea.";
+  if (view === "video") render();
+}
+function vtick() { const d = VM.data; if (!d || view !== "video") { vstop(); return; } VM.el += 0.1; if (VM.el >= d.scenes[VM.idx].seconds) { VM.el = 0; VM.idx++; if (VM.idx >= d.scenes.length) { VM.idx = 0; vstop(); } } const p = $("#player"); if (p) p.innerHTML = playerH(); document.querySelectorAll(".sc").forEach((e, i) => e.classList.toggle("on", i === VM.idx)); }
+function vplay() { if (!VM.data) return; if (VM.play) vstop(); else { VM.play = true; clearInterval(vt); vt = setInterval(vtick, 100); } const p = $("#player"); if (p) p.innerHTML = playerH(); }
+
+/* ---------- Offline AI setup ---------- */
+function laRender() { const b = $("#laBox"); if (b) b.innerHTML = laH(); }
+async function laSetup() {
+  LA.state = "listing"; LA.err = ""; laRender();
+  try { LA.models = await off.listModels(); LA.state = "choose"; } catch { LA.state = "idle"; LA.err = "Could not load the offline AI library. Check your internet and try again."; }
+  laRender();
+}
+async function laGet(id) {
+  LA.state = "loading"; LA.progress = 0; LA.text = "Starting…"; LA.err = ""; laRender();
+  try {
+    await off.ensureEngine(id, (p) => { LA.progress = p.progress; LA.text = p.text; laRender(); });
+    S.localModel = id; S.localReady = true; save(); LA.state = "ready"; toast("Offline AI is ready");
+  } catch (e) { LA.state = "idle"; LA.err = "The model could not be loaded. Your device may not have enough graphics memory. " + ((e && e.message) || ""); }
+  laRender();
+}
+async function laRemove() { await off.removeModel(S.localModel); S.localModel = ""; S.localReady = false; LA.state = "idle"; save(); laRender(); toast("Offline AI removed"); }
+
+/* ---------- Small helpers ---------- */
+function copy(t) {
+  const fb = () => { const a = document.createElement("textarea"); a.value = t; a.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand("copy"); } catch { /* ignore */ } a.remove(); toast(ok ? "Copied" : "Copy failed"); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast("Copied"), fb); else fb();
+}
+function dl(name, blob) { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1500); }
+function fill(sel, t) { const e = $(sel); if (e) { e.value = t; e.focus(); if (sel === "#ipr") IM.p = t; else if (sel === "#vpr") VM.p = t; else if (T[view]) T[view].v = t; } }
+
+/* ---------- Clicks ---------- */
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const a = b.dataset.a, d = b.dataset;
+  if (a === "lbclose") { if (e.target.closest(".lbc") && !e.target.closest(".lbx")) return; closeLB(); return; }
+  if (b.hasAttribute("data-net") && !online) { toast(OFFMSG); return; }
+  if (a === "nav") { closeLB(); go(d.v); }
+  else if (a === "menu") { $("#side").classList.toggle("open"); $("#scrim").classList.toggle("open"); }
+  else if (a === "newchat") { if (busy && ctl) ctl.abort(); cur = null; draft = ""; go("chat"); }
+  else if (a === "clearchat") { if (!sureChat) { sureChat = true; render(); } else { if (busy && ctl) ctl.abort(); S.chats = S.chats.filter((c) => c.id !== cur); cur = null; sureChat = false; save(); render(); toast("Conversation cleared"); } }
+  else if (a === "export") { const c = chat(); if (c) dl(`nexa-chat-${slug(c.title)}.md`, new Blob([`# ${c.title}\n\n` + c.msgs.map((m) => `**${m.role === "user" ? "You" : "Nexa AI"}:**\n\n${m.content}`).join("\n\n---\n\n")], { type: "text/markdown" })); }
+  else if (a === "flip") { S.theme = isDark() ? "light" : "dark"; theme(); save(); side(); }
+  else if (a === "theme") { S.theme = d.t; theme(); save(); render(); }
+  else if (a === "style") { S.style = d.t; save(); render(); }
+  else if (a === "chip") send(d.t);
+  else if (a === "send") { const i = $("#inp"); send(i.value); }
+  else if (a === "stop") { if (ctl) ctl.abort(); }
+  else if (a === "open") { cur = d.id; draft = ""; closeLB(); go("chat"); }
+  else if (a === "del") { S.chats = S.chats.filter((c) => c.id !== d.id); if (cur === d.id) cur = null; save(); render(); }
+  else if (a === "savemsg") { const c = chat(), m = c && c.msgs[+d.i]; if (m) { const it = { id: uid(), kind: "text", tool: "chat", title: (c.msgs[+d.i - 1] ? c.msgs[+d.i - 1].content : c.title).slice(0, 60), body: m.content, ts: Date.now() }; db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full.")); } }
+  else if (a === "trun") runStudio();
+  else if (a === "fill") fill("#tin", d.t);
+  else if (a === "refine") runStudio(d.t);
+  else if (a === "sv") saveText(d.id);
+  else if (a === "dlt") { const body = currentOut(d.id); if (body) dl(`nexa-${d.id}-${slug(T[d.id] ? T[d.id].v : "pdf")}.${d.f}`, new Blob([body], { type: "text/plain" })); }
+  else if (a === "pdfrun") runPdf();
+  else if (a === "igen") runImage();
+  else if (a === "ifill") fill("#ipr", d.t);
+  else if (a === "iopen") { const it = imgItem(d.id) || (IM.jobs.find((j) => j.id === d.id) || {}).item; if (it) lbImage(it); }
+  else if (a === "idl") { const it = imgItem(d.id); if (it) { dl(imgName(it), it.blob); toast("Image downloaded"); } }
+  else if (a === "icopy") { const it = imgItem(d.id); if (it) copy(it.enhanced || it.prompt); }
+  else if (a === "iuse") { const it = imgItem(d.id); if (it) { IM.p = it.prompt; S.ip.style = it.style; S.ip.ratio = it.ratio; closeLB(); go("image"); } }
+  else if (a === "ivar") { const it = imgItem(d.id); if (it && !IM.busy) { closeLB(); view = "image"; if (location.hash !== "#image") location.hash = "image"; IM.p = it.prompt; IM.note = ""; startJobs({ prompt: it.prompt, enhanced: it.enhanced, final: it.final || it.enhanced || it.prompt, style: it.style, ratio: it.ratio, quality: it.quality, n: 3 }); } }
+  else if (a === "idel") { const it = imgItem(d.id); if (it) { LIB.images = LIB.images.filter((x) => x.id !== it.id); db.del("images", it.id).catch(() => {}); const u = URLS.get(it.id); if (u) { URL.revokeObjectURL(u); URLS.delete(it.id); } IM.jobs = IM.jobs.filter((j) => j.id !== it.id); closeLB(); render(); toast("Image deleted"); } }
+  else if (a === "iretry") retryJob(d.id);
+  else if (a === "topen") { const it = LIB.saved.find((x) => x.id === d.id); if (it) lbText(it); }
+  else if (a === "tcopy") { const it = LIB.saved.find((x) => x.id === d.id); if (it) copy(it.body); }
+  else if (a === "tdl") { const it = LIB.saved.find((x) => x.id === d.id); if (it) dl(`nexa-${slug(it.title)}.md`, new Blob([it.body], { type: "text/markdown" })); }
+  else if (a === "tdel") { LIB.saved = LIB.saved.filter((x) => x.id !== d.id); db.del("saved", d.id).catch(() => {}); closeLB(); render(); toast("Deleted"); }
+  else if (a === "libf") { libf = d.f; render(); }
+  else if (a === "vgen") runVideo();
+  else if (a === "vfill") fill("#vpr", d.t);
+  else if (a === "vplay") vplay();
+  else if (a === "vseek") { VM.idx = +d.i; VM.el = 0; const p = $("#player"); if (p) p.innerHTML = playerH(); document.querySelectorAll(".sc").forEach((x, i) => x.classList.toggle("on", i === VM.idx)); }
+  else if (a === "vcopy" && VM.data) copy(VM.data.title + "\n\n" + VM.data.scenes.map((s, i) => `${i + 1}. ${s.title} (${s.seconds}s, ${s.camera})\n   ${s.visual}\n   "${s.narration}"`).join("\n"));
+  else if (a === "cpcode") copy(b.closest(".code").querySelector("code").textContent);
+  else if (a === "copy") { if (d.i === "tool") copy(currentOut(view)); else { const c = chat(); if (c) copy(c.msgs[+d.i].content); } }
+  else if (a === "regen") { const c = chat(); if (!c || busy) return; const eng = chatEngine(); if (eng === "none" || eng === "nolocal") return toast(OFFMSG); c.msgs[c.msgs.length - 1] = { role: "assistant", content: "" }; render(); runChat(c); }
+  else if (a === "nvex") { NV.text = vis.SAMPLE; render(); }
+  else if (a === "nvtab") { NV.tab = d.t; render(); }
+  else if (a === "fcflip") b.classList.toggle("fl");
+  else if (a === "nvsvg") { if (NV.text.trim()) dl("nexa-mindmap.svg", new Blob([vis.mindmapSVG(vis.parseNotes(NV.text).root)], { type: "image/svg+xml" })); }
+  else if (a === "nvpng") { if (NV.text.trim()) nvPng(); }
+  else if (a === "nvsave") { const body = NV.text.trim(); if (body) { const it = { id: uid(), kind: "text", tool: "notes", title: body.split("\n")[0].replace(/^#+\s*/, "").slice(0, 60), body, ts: Date.now() }; db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full.")); } }
+  else if (a === "laSetup") laSetup();
+  else if (a === "laGet") laGet(d.id);
+  else if (a === "laRemove") laRemove();
+  else if (a === "install") { if (installEvt) { installEvt.prompt(); installEvt = null; render(); } }
+  else if (a === "persist") db.keepSafe().then((ok) => toast(ok ? "Your data is protected from automatic clean-up." : "This browser decided not to guarantee it. Your data is still saved."));
+  else if (a === "clear") {
+    if (!sure) { sure = true; render(); return; }
+    S = { ...S, name: "", role: "", style: "balanced", engine: "auto", chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
+    cur = null; draft = ""; sure = false; IM.jobs = []; IM.p = ""; VM.data = null; PDF.file = null; PDF.out = ""; NV.text = ""; vstop();
+    for (const k in T) T[k] = { v: "", out: "", err: "" };
+    for (const u of URLS.values()) URL.revokeObjectURL(u); URLS.clear(); LIB.images = []; LIB.saved = [];
+    Promise.all([db.clear("images"), db.clear("saved")]).catch(() => {}); save(); render(); toast("All data deleted");
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.id === "inp" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(e.target.value); }
+  if (e.target.id === "tin" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runStudio(); }
+  if (e.target.id === "ipr" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (online) runImage(); }
+  if (e.key === "Escape") { closeLB(); $("#side").classList.remove("open"); $("#scrim").classList.remove("open"); }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.id === "pdff") takePdf(t.files[0]);
+  else if (t.id === "pdft") { PDF.task = t.value; render(); }
+  else if (t.id === "eng") { S.engine = t.value; save(); toast("Chat engine updated"); }
+  else if (t.id === "enh") { S.ip.enh = t.checked; save(); }
+  else if (t.dataset && t.dataset.s) {
+    const s = t.dataset.s, k = t.dataset.k;
+    if (s === "image") { S.ip[k] = k === "n" ? +t.value : t.value; save(); }
+    else if (OPT[s]) OPT[s][k] = t.value;
+  }
+});
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.id === "q") { q = t.value; const p = t.selectionStart; render(); const n = $("#q"); n.focus(); n.setSelectionRange(p, p); }
+  else if (t.id === "lq") { libq = t.value; const r = $("#libres"); if (r) r.innerHTML = libH(); }
+  else if (t.id === "nm") { S.name = t.value; save(); side(); } else if (t.id === "rl") { S.role = t.value; save(); side(); }
+  else if (t.id === "inp") draft = t.value;
+  else if (t.id === "tin" && T[view]) T[view].v = t.value; else if (t.id === "wout") T.write.out = t.value;
+  else if (t.id === "ipr") IM.p = t.value; else if (t.id === "vpr") VM.p = t.value; else if (t.id === "pdfq") PDF.q = t.value;
+  else if (t.id === "nvin") { NV.text = t.value; const o = $("#nvout"); if (o) o.innerHTML = nvH(); }
+});
+const drop = () => $("#drop");
+document.addEventListener("dragover", (e) => { if (drop() && drop().contains(e.target)) { e.preventDefault(); drop().classList.add("over"); } });
+document.addEventListener("dragleave", (e) => { if (drop() && !drop().contains(e.relatedTarget)) drop().classList.remove("over"); });
+document.addEventListener("drop", (e) => { if (drop() && drop().contains(e.target)) { e.preventDefault(); drop().classList.remove("over"); takePdf(e.dataTransfer.files[0]); } });
+
+/* ---------- Start ---------- */
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib();
