@@ -718,5 +718,5 @@ document.addEventListener("dragleave", (e) => { if (drop() && !drop().contains(e
 document.addEventListener("drop", (e) => { if (drop() && drop().contains(e.target)) { e.preventDefault(); drop().classList.remove("over"); takePdf(e.dataTransfer.files[0]); } });
 
 /* ---------- Start ---------- */
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib();
