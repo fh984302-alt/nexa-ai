@@ -1,5 +1,5 @@
 /* Nexa AI service worker: lets the app open offline. Never caches /api/*. */
-const V = "nexa-v5";
+const V = "nexa-v6";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/js/icons.js", "/js/md.js", "/js/store.js", "/js/offline.js", "/js/visual.js", "/favicon.svg", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 const RUNTIME = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
 
