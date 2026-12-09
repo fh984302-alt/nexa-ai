@@ -463,6 +463,25 @@ function takePdf(f) {
 
 /* ---------- Image generator ---------- */
 const rnd = () => Math.floor(Math.random() * 2147483647);
+async function runImagePrompt() {
+  if (busy) return;
+  const v = (($("#ipr") || {}).value || IM.p).trim();
+  if (v.length < 3) return toast("Describe the image first.");
+  if (!S.localReady) return toast("Set up the free on-device AI first.");
+  IM.p = v; IM.promptOut = ""; IM.promptErr = ""; render();
+  const prompt = `Create one detailed, ready-to-use image-generation prompt based on this idea. Preserve the user's subject and important details. Add composition, lighting, environment, camera perspective, mood and realistic visual details. Style: ${S.ip.style}. Aspect ratio: ${S.ip.ratio}. Avoid text, logos and watermarks inside the image. Return only the final prompt, maximum 180 words.\\n\\nIdea: ${v}`;
+  const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 320, 0.45);
+  IM.promptOut = (r.out || "").trim();
+  IM.promptErr = r.err || (!IM.promptOut ? "The local AI returned an empty prompt. Try again." : "");
+  if (IM.promptOut) { S.runs++; log("image", v); }
+  save();
+  if (view === "image") render();
+}
+function saveImagePrompt() {
+  if (!IM.promptOut) return;
+  const item = { id: uid(), kind: "text", tool: "image", title: "Image prompt: " + IM.p.slice(0, 48), body: IM.promptOut, ts: Date.now() };
+  db.put("saved", item).then(() => { LIB.saved.unshift(item); toast("Image prompt saved to Library"); }).catch(() => toast("Could not save. Device storage may be full."));
+}
 async function enhancePrompt(v, style, signal) {
   const r = await ask("tool", [{ role: "user", content: `Rewrite this idea as one detailed prompt for an AI image model. Keep the subject and every detail the user gave. Add composition, lighting, setting, mood and fine detail. Style: ${style}. Maximum 80 words. No quotation marks, no text inside the image, no preamble. Reply with only the prompt.\n\nIdea: ${v}` }], () => {}, signal);
   const t = r.trim().replace(/^["']+|["']+$/g, "").slice(0, 900);
