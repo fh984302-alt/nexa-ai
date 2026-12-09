@@ -545,7 +545,7 @@ async function runVideo() {
   const v = ( ($("#vpr") || {}).value || VM.p).trim(); if (!v || busy) return;
   if (!S.localReady) { VM.err = "Set up the free on-device AI first."; if (view === "video") render(); return; }
   VM.p = v; VM.err = ""; VM.data = null; vstop(); VM.idx = 0; VM.el = 0; const o = OPT.video; render();
-  const prompt = `Plan a ${o.dur} ${o.style.toLowerCase()} video about: ${v}\nReply with only JSON in this shape: {"title":"short title","scenes":[{"title":"","visual":"what we see, one sentence","camera":"shot type or move","narration":"voice-over line","seconds":5}]}\\nUse 4 to 6 scenes whose seconds add up to about ${parseInt(o.dur)}.`;
+  const prompt = `Plan a ${o.dur} ${o.style.toLowerCase()} video about: ${v}\nReply with only JSON in this shape: {"title":"short title","scenes":[{"title":"","visual":"what we see, one sentence","camera":"shot type or move","narration":"voice-over line","seconds":5}]}\nUse 4 to 6 scenes whose seconds add up to about ${parseInt(o.dur)}.`;
   const r = await localStream([{ role: "user", content: prompt }], () => {}, () => {}, TOOLSYS, 1200, 0.35);
   const j = parseJ(r.out);
   const sc = j && Array.isArray(j.scenes) ? j.scenes.filter((s) => s && s.title).map((s) => ({ title: String(s.title), visual: String(s.visual || ""), camera: String(s.camera || "Medium shot"), narration: String(s.narration || ""), seconds: Math.min(15, Math.max(2, Math.round(Number(s.seconds)) || 5)) })) : [];
