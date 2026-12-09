@@ -83,13 +83,13 @@ export async function ensureEngine(id, onProgress = () => {}) {
   return engine;
 }
 
-export async function localChat(messages, onText, signal, system) {
+export async function localChat(messages, onText, signal, system, maxTokens = 700) {
   if (!engine) throw new Error("The offline AI is not loaded.");
   const chunks = await engine.chat.completions.create({
     messages: [{ role: "system", content: system }, ...messages],
     stream: true,
     temperature: 0.7,
-    max_tokens: 700,
+    max_tokens: maxTokens,
   });
   let out = "";
   const stop = () => { try { engine.interruptGenerate(); } catch { /* ignore */ } };

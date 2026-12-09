@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Nexa AI: chat, real AI images, tools, PDF, PWA and offline mode.",
   "scripts": {
-    "test": "node tests/api.test.mjs && node tests/offline.test.mjs && node tests/visual.test.mjs"
+    "test": "node tests/offline.test.mjs && node tests/visual.test.mjs"
   },
   "engines": { "node": ">=18" }
 }
