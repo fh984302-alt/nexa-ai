@@ -44,16 +44,13 @@ export async function ensureEngine(id=CPU_MODEL,onProgress=()=>{}){
 export async function localChat(messages,onText,signal,system,maxTokens=700,temperature=0.7){
   if(!engine) throw new Error("The offline AI is not loaded.");
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
-  // SmolLM2-360M-ONNX is a base completion model whose tokenizer has no
-  // chat_template. Use a plain-text transcript instead of apply_chat_template.
+  // SmolLM2 Instruct was trained with ChatML-style conversation markers.
+  // Use those markers so the model recognises system, user and assistant turns.
   const transcript=[
-    "You are Nexa AI, a helpful assistant. Follow the user request. Answer clearly and accurately. If the user says only hello, greet them briefly and ask how you can help.",
-    system ? "Additional instructions: " + system : "",
-    ...messages.map((m)=>String(m.role||"user").toLowerCase()==="assistant"
-      ? "Assistant: " + String(m.content||"")
-      : "User: " + String(m.content||"")),
-    "Assistant:"
-  ].filter(Boolean).join("\n");
+    "<|im_start|>system\n" + (system || "You are Nexa AI, a helpful assistant. Follow the user's request. Reply naturally in the same language. Keep simple greetings short and answer questions directly.") + "<|im_end|>",
+    ...messages.map((m)=>"<|im_start|>"+(String(m.role||"user").toLowerCase()==="assistant"?"assistant":"user")+"\n"+String(m.content||"")+"<|im_end|>"),
+    "<|im_start|>assistant\n"
+  ].join("\n");
   const result=await engine(transcript,{max_new_tokens:Math.min(maxTokens,160),do_sample:false,temperature:0.1,return_full_text:false});
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
   const item=result&&result[0]&&result[0].generated_text;
