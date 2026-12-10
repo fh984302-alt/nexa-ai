@@ -4,6 +4,8 @@ import { esc, md, DOTS } from "./js/md.js";
 import * as db from "./js/store.js";
 import * as off from "./js/offline.js?v=16";
 import * as vis from "./js/visual.js";
+import * as cloud from "./js/cloud.js";
+import * as ws from "./js/workspace.js";
 
 const $ = (s) => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -24,14 +26,19 @@ const FEAT = {
   study: { i: "book", t: "Study assistant", d: "Explain topics, quiz yourself, plan revision.", net: "ai" },
   sum: { i: "list", t: "Text summarizer", d: "Turn long text into clear key points.", net: "ai" },
   tr: { i: "globe", t: "Translator", d: "Translate text, including Urdu and Roman Urdu.", net: "ai" },
+  lab: { i: "bulb", t: "Idea Lab", d: "Turn an idea into a plan with tasks, milestones, resources and a roadmap.", net: "ai" },
+  projects: { i: "folder", t: "My Projects", d: "Plan projects with tasks, deadlines and progress.", net: "off" },
+  timeline: { i: "calendar", t: "Timeline", d: "Milestones and deadlines linked to your projects.", net: "off" },
+  portfolio: { i: "brief", t: "Portfolio", d: "Build, preview, download and print your portfolio.", net: "off" },
+  vault: { i: "vault", t: "Evidence Vault", d: "Keep certificates and project proof on this device.", net: "off" },
   idea: { i: "bulb", t: "Idea generator", d: "Fresh, specific ideas for business, content and projects.", net: "ai" },
   notes: { i: "layers", t: "Notes visualizer", d: "Paste notes and see them as a mind map, key points and flashcards. Free, no AI needed.", net: "off" },
   library: { i: "mark", t: "Library", d: "Saved images, texts and chats. Search all of it.", net: "off" },
   history: { i: "hist", t: "Recent activity", net: "off" },
   prefs: { i: "set", t: "Profile and settings", net: "off" },
 };
-const GROUPS = [["", ["home"]], ["Create", ["chat", "image", "video"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
-const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Download the optional model once; prompts are processed on this device.">${ic("cpu")}On-device AI</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
+const GROUPS = [["", ["home"]], ["Create", ["chat", "lab", "image", "video"]], ["My work", ["projects", "timeline", "portfolio", "vault"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
+const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Uses the online AI when connected, or the optional on-device model.">${ic("cpu")}${typeof cloudOk === "function" && cloudOk() ? "Online AI" : "AI"}</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
 
 /* ---------- Text tools that share one layout ---------- */
 const WF = {
@@ -89,8 +96,9 @@ const PDF = { file: null, task: "Summarize", q: "", out: "", err: "" };
 const IM = { p: "", jobs: [], busy: false, note: "", stage: "", promptOut: "", promptErr: "" };
 const VM = { p: "", data: null, err: "", idx: 0, el: 0, play: false };
 const LA = { state: "idle", models: [], progress: 0, text: "", err: "" };
-let draft = "", libq = "", libf = "all";
-const NV = { text: "", tab: "map" };
+let draft = "", libq = "", libf = "all", ren = null;
+const NV = { text: "", tab: "map", ai: { kind: "", out: "", err: "", busy: false } };
+const NVAI = { sum: ["Summarize", "Summarize these notes clearly: one-sentence overview, then 5 to 8 key points."], study: ["Study notes", "Rewrite these notes as well-structured study notes with headings, short bullets, definitions in bold and a short table if it helps."], rev: ["Revision questions", "Create 8 revision questions with short model answers from these notes. Then add a 5-line quick revision checklist."], pts: ["Important points", "Extract the most important points from these notes as a numbered list, most important first, each one line."] };
 
 /* ---------- Saved settings and data ---------- */
 const KEY = "nexa.v5";
@@ -98,13 +106,14 @@ const DEFAULT_LOCAL_MODEL = "cpu:onnx-community/SmolLM2-360M-Instruct-ONNX";
 let S = { theme: "system", name: "", role: "", style: "balanced", engine: "auto", localModel: "", localReady: false, chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v4") || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
 for (const k of ["acts", "chats"]) if (!Array.isArray(S[k])) S[k] = [];
+ws.ensure(S);
 S.ip = Object.assign({ style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true }, S.ip);
 if (!ISTYLES.includes(S.ip.style)) S.ip.style = "Realistic";
 if (!IRATIOS[S.ip.ratio]) S.ip.ratio = "1:1";
 // Migrate old WebGPU selections to the single CPU/WASM model. This avoids shader-f16 browser errors.
 if (S.localModel !== DEFAULT_LOCAL_MODEL) { S.localModel = ""; S.localReady = false; }
 delete S.imgs;
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S, (k, v) => (k === "status" ? undefined : v))); } catch { /* storage full or blocked */ } }
+function save() { try { S.cur = cur; localStorage.setItem(KEY, JSON.stringify(S, function (k, v) { return k === "status" && "role" in this ? undefined : v; })); } catch { /* storage full or blocked */ } }
 const LIB = { images: [], saved: [] };
 const URLS = new Map();
 const imgURL = (it) => { let u = URLS.get(it.id); if (!u) { u = URL.createObjectURL(it.blob); URLS.set(it.id, u); } return u; };
@@ -117,7 +126,7 @@ async function loadLib() {
   if (["image", "library", "home", "prefs"].includes(view) && !busy && !IM.busy) render();
 }
 
-let view = (location.hash || "#home").slice(1), cur = null, busy = false, ctl = null, q = "", sure = false, sureChat = false, vt = null;
+let view = (location.hash || "#home").slice(1), cur = S.chats.some((c) => c.id === S.cur) ? S.cur : null, busy = false, ctl = null, q = "", sure = false, sureChat = false, vt = null;
 let online = navigator.onLine, cfg = null, installEvt = null;
 const chat = () => S.chats.find((c) => c.id === cur);
 function log(t, title) { S.acts.unshift({ t, title: String(title).slice(0, 70), ts: Date.now() }); S.acts = S.acts.slice(0, 80); save(); }
@@ -130,8 +139,9 @@ const OFFMSG = "Download the optional offline AI model once while connected. Aft
 /* ---------- On-device AI ---------- */
 const TOOLSYS = "You are Nexa AI, a helpful assistant. Follow the user's requested language (English, Urdu or Roman Urdu). Be accurate, clear and organised. Do not invent facts; say when you are unsure.";
 const LOCALSYS = "You are Nexa AI running on this device. Be helpful, clear and honest. Reply in the same language the user writes in (English, Urdu or Roman Urdu). Say when you are unsure. Put code in fenced blocks.";
+function syncBtn() { const b = document.querySelector(".comp .ib.g"); if (b && view === "chat") { b.dataset.a = busy ? "stop" : "send"; b.setAttribute("aria-label", busy ? "Stop" : "Send"); b.innerHTML = ic(busy ? "stop" : "send"); } }
 async function localStream(input, onText, status, sys = LOCALSYS, max = 160, temp = 0.2) {
-  busy = true; ctl = new AbortController();
+  busy = true; ctl = new AbortController(); syncBtn();
   let out = "", err = "";
   try {
     await off.ensureEngine(S.localModel, (p) => status(`Loading on-device AI… ${Math.round(Math.min(1, Math.max(0, Number(p.progress) || 0)) * 100)}%`));
@@ -141,14 +151,35 @@ async function localStream(input, onText, status, sys = LOCALSYS, max = 160, tem
   busy = false; ctl = null;
   return { out, err };
 }
-async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3) {
-  if (!(S.localReady && S.localModel === DEFAULT_LOCAL_MODEL)) {
-    return { out: "", err: OFFMSG, via: "none" };
-  }
-  const local = await localStream(messages.slice(-8), onText, status, sys, max, temp);
-  return { ...local, via: "local" };
+const CL = { state: "none", note: "", provider: "", model: "" };
+async function cloudCheck() {
+  CL.state = cloud.getApi() ? "checking" : "none"; CL.note = "";
+  if (CL.state === "none") return;
+  try { Object.assign(CL, { provider: "", model: "" }, await cloud.health()); } catch { /* aborted */ }
+  if (["settings", "prefs", "chat", "home"].includes(view) && !busy) render();
 }
-function chatEngine() { return S.localReady && S.localModel === DEFAULT_LOCAL_MODEL ? "local" : "nolocal"; }
+const localOk = () => S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
+const cloudOk = () => CL.state === "ready" && online;
+async function cloudStream(messages, onText, sys, max, temp) {
+  busy = true; ctl = new AbortController(); syncBtn();
+  let out = "", err = "";
+  try { out = await cloud.chat(messages.slice(-30), { onText: (t) => { out = t; onText(t); }, signal: ctl.signal, system: sys, maxTokens: max, temperature: temp }); }
+  catch (e) { if (e && e.partial) out = e.partial; if (!ctl.signal.aborted) err = (e && e.message) || "The online AI could not answer."; }
+  busy = false; ctl = null;
+  return { out, err };
+}
+// One router for chat and every tool: online AI first, the optional on-device model as the backup.
+async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3, mode = "tool") {
+  if (cloudOk()) {
+    const r = await cloudStream(messages, onText, sys, mode === "chat" ? 2048 : Math.max(max, 1400), mode === "chat" ? 0.6 : temp);
+    if (r.out || !localOk() || ctl) return { ...r, via: "cloud" };
+    if (!r.err || !/reach|offline|trouble|too long/i.test(r.err)) return { ...r, via: "cloud" };
+  }
+  if (localOk()) { const local = await localStream(messages.slice(-8), onText, status, sys, mode === "chat" ? 128 : max, mode === "chat" ? 0.15 : temp); return { ...local, via: "local" }; }
+  return { out: "", err: !online ? OFFMSG : CL.state === "none" ? "Connect the online AI in Settings, or download the optional offline model." : CL.state === "needskey" ? "The AI server has no key yet. See docs/AI_BACKEND_SETUP.md." : CL.state === "checking" ? "Still connecting to the AI server. Try again in a moment." : "The AI server is not reachable. " + (CL.note || ""), via: "none" };
+}
+const svcNote = () => (cloudOk() || localOk() || CL.state === "checking" ? "" : `<div class="warn">${!online ? "You are offline and no on-device model is installed. " : CL.state === "needskey" ? "The AI server has no key yet. " : CL.state === "down" ? "The AI server cannot be reached. " : "No AI is connected yet. "}<button class="btn s sm" data-a="nav" data-v="prefs">Open Settings</button></div>`);
+function chatEngine() { return cloudOk() ? "cloud" : localOk() ? "local" : CL.state === "checking" ? "checking" : "nolocal"; }
 
 /* ---------- Layout pieces ---------- */
 function side() {
@@ -192,21 +223,21 @@ const NET = "";
 const V = {
   home() {
     const h = new Date().getHours(), g = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", n = S.chats.reduce((a, c) => a + c.msgs.length, 0), w = week(), mx = Math.max(1, ...w.map((x) => x.n));
-    const ids = ["chat", "image", "video", "write", "code", "study", "sum", "tr", "idea", "pdf", "notes", "library"];
-    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. Download the optional on-device model once, then chat, write, study and plan without a cloud account.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
+    const ids = ["chat", "lab", "projects", "timeline", "portfolio", "vault", "notes", "write", "code", "study", "sum", "tr", "idea", "image", "video", "pdf", "library"];
+    return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. An AI assistant, project planner and portfolio builder in one calm workspace. Your chats, notes and files stay in this browser.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
-    <div class="card modecard"><div><b>${S.localReady ? "On-device AI is ready" : "Set up on-device AI"}</b><div class="mut">Download the small CPU-based model once while connected. Prompts stay in this browser and are processed on this device; no cloud AI key or paid API is required.</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div>
+    <div class="card modecard"><div><b>${cloudOk() ? "Online AI is connected" : localOk() ? "On-device AI is ready" : "Connect your AI"}</b><div class="mut">${cloudOk() ? "Chat and every tool use the online AI. Your chats, notes and files stay in this browser." : localOk() ? "Chat and tools run on this device with the small offline model." : "Add your AI server address in Settings (one-time setup), or download the small offline model."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div></div>
     <h2>Tools</h2><div class="grid">${ids.map((id, k) => `<button class="card" style="--i:${k}" data-a="nav" data-v="${id}"><div class="ico">${ic(FEAT[id].i)}</div><b>${FEAT[id].t}</b><div class="mut">${FEAT[id].d}</div><div class="cardfoot">${bdg(FEAT[id].net)}<span class="go">Open ${ic("arrow")}</span></div></button>`).join("")}</div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div><h2 style="margin-top:10px">Recent activity</h2>${S.acts.slice(0, 5).map(actRow).join("") || noact()}${S.acts.length ? `<button class="btn s" data-a="nav" data-v="history">View all activity</button>` : ""}</div>
     <div><h2 style="margin-top:10px">Last 7 days</h2><div class="card"><div class="wk" role="img" aria-label="Activity per day over the last 7 days: ${w.map((x) => x.l + " " + x.n).join(", ")}">${w.map((x) => `<div><b>${x.n}</b><i class="${x.n ? "" : "z"}" style="height:${x.n ? Math.max(8, (x.n / mx) * 80) : 4}px"></i><span>${x.l}</span></div>`).join("")}</div></div></div></div>`;
   },
   chat() {
     const c = chat(), ms = c ? c.msgs : [], eng = chatEngine();
-    const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Cloud AI</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}On-device AI</span>` : "";
-    const blocked = eng === "nolocal" ? "Download the optional Nexa AI model in Settings to start chatting." : "";
-    return `<div class="chatw">${ms.length ? `<div class="chead"><b>${esc(c.title)}</b><div class="bar"><button class="btn s sm" data-a="export">${ic("dl")}<span>Export</span></button><button class="btn s sm" data-a="newchat">${ic("plus")}<span>New chat</span></button><button class="btn sm ${sureChat ? "d" : "s"}" data-a="clearchat">${ic("trash")}<span>${sureChat ? "Tap again to clear" : "Clear conversation"}</span></button></div></div>` : ""}
+    const engLine = eng === "cloud" ? `<span class="bdg net">${ic("cloud")}Online AI${CL.model ? " · " + esc(CL.model) : ""}</span>` : eng === "local" ? `<span class="bdg off">${ic("cpu")}On-device AI</span>` : "";
+    const blocked = eng === "nolocal" ? (CL.state === "none" ? "Connect the online AI in Settings to start chatting (or download the optional offline model)." : CL.state === "needskey" ? "The AI server is running but has no AI key yet. See docs/AI_BACKEND_SETUP.md." : CL.state === "down" ? "The AI server cannot be reached right now. " + esc(CL.note) : "Download the optional Nexa AI model in Settings to start chatting.") : eng === "checking" ? "Connecting to the AI server…" : "";
+    return `<div class="chatw">${ms.length ? `<div class="chead">${ren === c.id ? `<input type="text" id="rn" maxlength="80" dir="auto" value="${esc(c.title)}" aria-label="Conversation name">` : `<b dir="auto">${esc(c.title)}</b>`}<div class="bar"><button class="btn s sm" data-a="rename" data-id="${c.id}">${ic("edit")}<span>Rename</span></button><button class="btn s sm" data-a="export">${ic("dl")}<span>Export</span></button><button class="btn s sm" data-a="newchat">${ic("plus")}<span>New chat</span></button><button class="btn sm ${sureChat ? "d" : "s"}" data-a="clearchat">${ic("trash")}<span>${sureChat ? "Tap again to clear" : "Clear conversation"}</span></button></div></div>` : ""}
     <div id="msgs" class="msgs">${ms.length ? ms.map((m, i) => msgH(m, i, ms)).join("") : `<div class="cta">${CHAT_ILL}<h1>How can I help?</h1><p class="mut" style="margin:0">Ask a question, get a draft or work through a problem.</p>${blocked ? "" : `<div class="chips" style="justify-content:center">${["Explain quantum computing simply", "Draft a polite follow-up email", "Plan a 3-day study schedule"].map((t) => `<button class="chip" data-a="chip" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>`}</div>`}</div>
-    ${blocked ? `<div class="warn">${blocked}</div>${setupCardH()}` : ""}
+    ${blocked ? `<div class="warn">${blocked} <button class="btn s sm" data-a="nav" data-v="prefs">Open Settings</button></div>` : ""}
     <div class="eng">${engLine}</div>
     <div class="comp"><textarea id="inp" rows="2" dir="auto" placeholder="${blocked ? "Chat is unavailable right now" : "Message Nexa AI (Enter to send, Shift+Enter for a new line)"}" aria-label="Message"${blocked ? " disabled" : ""}>${esc(draft)}</textarea><button class="ib g" data-a="${busy ? "stop" : "send"}" aria-label="${busy ? "Stop" : "Send"}"${blocked ? " disabled" : ""}>${ic(busy ? "stop" : "send")}</button></div></div>`;
   },
@@ -220,15 +251,17 @@ const V = {
     const l = S.chats.filter((c) => c.title.toLowerCase().includes(q.toLowerCase()));
     return `<h1>Recent <span class="gt">activity</span></h1><p class="mut">Everything you have made in Nexa AI on this device. ${bdg("off")}</p>
     <h2>Activity</h2>${S.acts.map(actRow).join("") || noact()}
-    <h2>Conversations</h2><input type="text" id="q" placeholder="Search conversations" value="${esc(q)}" aria-label="Search conversations" style="margin-bottom:12px">${l.map((c) => `<div class="row"><button class="t" data-a="open" data-id="${c.id}">${esc(c.title)}<div class="mut" style="font-size:12px">${new Date(c.ts).toLocaleString()} · ${c.msgs.length} messages</div></button><button class="ib" data-a="del" data-id="${c.id}" aria-label="Delete conversation">${ic("trash")}</button></div>`).join("") || '<p class="mut">No conversations yet.</p>'}`;
+    <h2>Conversations</h2><input type="text" id="q" placeholder="Search conversations" value="${esc(q)}" aria-label="Search conversations" style="margin-bottom:12px">${l.map((c) => `<div class="row"><button class="t" data-a="open" data-id="${c.id}">${ren === "h" + c.id ? `<input type="text" id="rn" maxlength="80" dir="auto" value="${esc(c.title)}" aria-label="Conversation name">` : esc(c.title)}<div class="mut" style="font-size:12px">${new Date(c.ts).toLocaleString()} · ${c.msgs.length} messages</div></button><button class="ib" data-a="rename" data-id="h${c.id}" aria-label="Rename conversation" title="Rename">${ic("edit")}</button><button class="ib" data-a="del" data-id="${c.id}" aria-label="Delete conversation">${ic("trash")}</button></div>`).join("") || '<p class="mut">No conversations yet.</p>'}`;
   },
   prefs() {
     return `<h1>Profile and <span class="gt">settings</span></h1><p class="mut">${bdg("off")}</p>
     <div class="card" style="margin-top:16px"><div class="pf"><span class="av">${esc(initials())}</span><div><input type="text" id="nm" maxlength="40" placeholder="Your name" value="${esc(S.name)}" aria-label="Your name"><input type="text" id="rl" maxlength="40" placeholder="Role, for example Student" value="${esc(S.role)}" aria-label="Your role" style="margin-top:8px"></div></div></div>
     <h2>Answer style</h2><div class="tabs">${[["concise", "Concise"], ["balanced", "Balanced"], ["detailed", "Detailed"]].map(([k, l]) => `<button class="chip${S.style === k ? " on" : ""}" data-a="style" data-t="${k}">${l}</button>`).join("")}</div>
     <h2>Theme</h2><div class="tabs">${["system", "dark", "light"].map((t) => `<button class="chip${S.theme === t ? " on" : ""}" data-a="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
-    <h2>Free offline AI (beta)</h2><div class="card" id="laBox">${laH()}</div>
+    <h2>Online AI</h2><div class="card" id="apiBox">${apiH()}</div>
+    <h2>Offline AI backup (optional)</h2><div class="card" id="laBox">${laH()}</div>
     <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
+    <h2>Backup and restore</h2>${ws.backupCard()}
     <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
     <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. AI prompts are processed by the optional on-device model. Nexa AI does not send prompts to a cloud AI provider.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
   },
@@ -244,14 +277,38 @@ function studio(id) {
   ${w && t.out && !busy ? `<div class="chips">${REFINE.map(([l, x]) => `<button class="chip" data-a="refine" data-t="${esc(x)}"${NET}>${l}</button>`).join("")}</div>` : ""}${outH}</div>`;
 }
 for (const k in STU) V[k] = () => studio(k);
+V.lab = () => ws.ideaView();
+V.projects = () => ws.projectsView();
+V.timeline = () => ws.timelineView();
+V.portfolio = () => ws.portfolioView();
+V.vault = () => ws.vaultView();
+ws.init({ S: () => S, save, render, toast, go, ic, db, copy, dl, log, svcNote, empty: EMPTY_ILL, view: () => view, ask: assistantRequest, aiReady: () => cloudOk() || localOk(), stop: () => { if (ctl) ctl.abort(); }, reload: loadLib });
 
 /* ---------- Notes visualizer (free: runs fully in the browser) ---------- */
 function nvH() {
   if (!NV.text.trim()) return `<div class="empty">${EMPTY_ILL}<span>Paste your notes above. Headings, bullets and "term: meaning" lines work best.</span></div>`;
+  if (NV.tab === "ai") return nvAiH();
   if (NV.tab === "map") { const r = vis.parseNotes(NV.text); return `<div class="mm">${vis.mindmapSVG(r.root)}</div>${r.truncated ? '<p class="note">Your notes are long, so the map shows the first part.</p>' : ""}${!r.structured ? '<p class="note">Tip: add headings (# Title) and bullets (- point) for a neater map.</p>' : ""}`; }
   if (NV.tab === "points") { const k = vis.keyPoints(NV.text, 6); return k.length ? `<ol class="kp">${k.map((x) => `<li dir="auto">${esc(x)}</li>`).join("")}</ol><p class="note">The most important sentences, picked from your own notes.</p>` : '<p class="mut">Add a few full sentences.</p>'; }
   if (NV.tab === "cards") { const c = vis.flashcards(NV.text); return c.length ? `<div class="fcs">${c.map((x) => `<button class="fc" data-a="fcflip"><small>Question</small><b dir="auto">${esc(x.q)}</b><span class="ans" dir="auto">${esc(x.a)}</span></button>`).join("")}</div><p class="note">Tap a card to see the answer.</p>` : '<p class="mut">No flashcards found. Write lines like "Term: meaning" to make them.</p>'; }
   const k = vis.keywords(NV.text); return k.length ? `<div class="chips">${k.map(([w, n]) => `<span class="pill kw">${esc(w)} <b>${n}</b></span>`).join("")}</div>` : '<p class="mut">Add more text.</p>';
+}
+function nvAiH() {
+  const a = NV.ai, b = a.out && !a.busy ? `<div class="bar"><button class="btn s" data-a="nvaicopy">${ic("copy")}Copy</button><button class="btn s" data-a="nvaisave">${ic("mark")}Save</button><button class="btn s" data-a="nvaidl" data-f="md">${ic("dl")}.md</button><button class="btn s" data-a="nvaidl" data-f="txt">${ic("dl")}.txt</button></div>` : "";
+  return `${a.err ? `<div class="warn err">${esc(a.err)}</div>` : ""}<div class="card out b md" id="nvai" dir="auto">${a.out ? md(a.out) : a.busy ? DOTS : '<span class="mut">Choose an AI action above. Results appear here.</span>'}</div>${b}<div class="note" id="nvstat" aria-live="polite"></div>`;
+}
+async function nvAi(kind) {
+  const text = NV.text.trim(), a = NV.ai; if (!text || a.busy) return toast(text ? "Please wait…" : "Paste some notes first.");
+  if (!cloudOk() && !localOk()) { NV.tab = "ai"; a.err = !online ? OFFMSG : "AI actions need the online AI. Connect it in Settings. The mind map, key points and flashcards still work without it."; a.out = ""; return render(); }
+  Object.assign(a, { kind, out: "", err: "", busy: true }); NV.tab = "ai"; render();
+  const r = await assistantRequest([{ role: "user", content: `${NVAI[kind][1]} Reply in the same language as the notes. Use only what the notes contain; do not invent facts.\n\nNotes:\n${text.slice(0, 12000)}` }], (t) => { a.out = t; const e = $("#nvai"); if (e && view === "notes") e.innerHTML = md(t); }, (m) => { const e = $("#nvstat"); if (e) e.textContent = m; }, TOOLSYS, 1600, 0.3);
+  a.busy = false; a.out = r.out || a.out; a.err = r.err || ""; if (r.out) { S.runs++; log("notes", NVAI[kind][0] + ": " + text.slice(0, 40)); save(); } render();
+}
+async function nvUpload(file) {
+  if (!file) return;
+  if (file.size > 2 * 1048576) return toast("That file is larger than 2 MB. Paste the important part instead.");
+  if (!/\.(txt|md|markdown|csv|json|log)$/i.test(file.name) && !/^text\//.test(file.type)) return toast("Please choose a text file (.txt, .md, .csv or .json). For PDFs use the PDF assistant.");
+  try { NV.text = (await file.text()).slice(0, 60000); NV.tab = "map"; render(); toast("Notes loaded from " + file.name); } catch { toast("Could not read that file."); }
 }
 async function nvPng() {
   const svg = vis.mindmapSVG(vis.parseNotes(NV.text).root), u = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })), im = new Image();
@@ -260,11 +317,12 @@ async function nvPng() {
 }
 V.notes = () => `<div class="studio wide">${head("notes")}
   <textarea id="nvin" rows="9" dir="auto" placeholder="Paste your notes here…" aria-label="Your notes">${esc(NV.text)}</textarea>
-  <div class="chips"><button class="chip" data-a="nvex">Load an example</button></div>
-  <div class="tabs">${[["map", "Mind map"], ["points", "Key points"], ["cards", "Flashcards"], ["keys", "Keywords"]].map(([k, l]) => `<button class="chip${NV.tab === k ? " on" : ""}" data-a="nvtab" data-t="${k}">${l}</button>`).join("")}</div>
+  <div class="chips"><button class="chip" data-a="nvex">Load an example</button><label class="chip filebtn">${ic("plus")} Upload a text file<input type="file" id="nvfile" accept=".txt,.md,.markdown,.csv,.json,.log,text/*" hidden></label></div>
+  <div class="chips" aria-label="AI actions">${Object.entries(NVAI).map(([k, v]) => `<button class="chip ai" data-a="nvai" data-k="${k}"${NV.ai.busy ? " disabled" : ""}>${ic("wand")}${v[0]}</button>`).join("")}</div>
+  <div class="tabs">${[["map", "Mind map"], ["points", "Key points"], ["cards", "Flashcards"], ["keys", "Keywords"], ["ai", "AI results"]].map(([k, l]) => `<button class="chip${NV.tab === k ? " on" : ""}" data-a="nvtab" data-t="${k}">${l}</button>`).join("")}</div>
   <div id="nvout">${nvH()}</div>
   <div class="bar"><button class="btn s" data-a="nvsave">${ic("mark")}Save notes</button><button class="btn s" data-a="nvsvg">${ic("dl")}Mind map .svg</button><button class="btn s" data-a="nvpng">${ic("dl")}Mind map .png</button></div>
-  <p class="note">Free and private. This runs on your device, uses no AI and has no limit.</p></div>`;
+  <p class="note">The mind map, key points, flashcards and keywords are free, private and run on your device with no limit. The AI actions use the online AI when it is connected.</p></div>`;
 
 V.image = () => `<div class="studio wide">${head("image")}
   <p class="note">Creates a detailed image-generation prompt. It does not render an image file; no image-generation provider is connected in this release.</p>
@@ -308,6 +366,13 @@ function libH() {
   if (sh("chats") && m.chats.length) parts.push(`<h2>Chats (${m.chats.length})</h2>${m.chats.map((c) => `<div class="row"><div class="ico">${ic("chat")}</div><button class="t" data-a="open" data-id="${c.id}">${esc(c.title)}<div class="mut" style="font-size:12px">${ago(c.ts)} · ${c.msgs.length} messages</div></button><button class="ib" data-a="del" data-id="${c.id}" aria-label="Delete conversation">${ic("trash")}</button></div>`).join("")}`);
   return parts.join("") || `<div class="empty">${EMPTY_ILL}<span>${libq ? "Nothing matches your search." : "Nothing saved yet. Use Save on a result, or generate an image."}</span></div>`;
 }
+function apiH() {
+  const st = CL.state, badge = st === "ready" ? `<span class="bdg off">${ic("check")}Connected${CL.provider ? " · " + esc(CL.provider) : ""}${CL.model ? " · " + esc(CL.model) : ""}</span>` : st === "needskey" ? '<span class="bdg net">Server found, key missing</span>' : st === "down" ? '<span class="bdg net">Not reachable</span>' : st === "checking" ? '<span class="bdg net">Checking…</span>' : '<span class="bdg net">Not connected</span>';
+  return `<p class="mut" style="margin-top:0">Nexa AI answers through your own small AI server. The AI key lives only on that server, never in this website. Setup takes about 10 minutes, once: see <b>docs/AI_BACKEND_SETUP.md</b> in the repository.</p>
+  <label>AI server address<input type="url" id="apiurl" inputmode="url" placeholder="https://nexa-ai-api.your-name.workers.dev" value="${esc(cloud.getApi())}" aria-label="AI server address" autocomplete="off"></label>
+  <div class="bar"><button class="btn" data-a="apisave" data-net>Save and test</button>${cloud.getApi() ? '<button class="btn s" data-a="apiclear">Disconnect</button>' : ""}${badge}</div>
+  ${CL.note ? `<p class="note">${esc(CL.note)}</p>` : ""}<p class="note">Free AI plans have daily limits. If the limit is reached, Nexa AI tells you and you can try again later. It is not unlimited.</p>`;
+}
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
 function laH() {
   const ready = S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
@@ -346,7 +411,7 @@ function setNet() {
   if (!online) toast("You are offline. Nexa AI still works if the offline AI is set up.");
   if (!busy && !IM.busy) render(); else side();
 }
-addEventListener("online", setNet); addEventListener("offline", setNet);
+addEventListener("online", () => { setNet(); cloudCheck(); }); addEventListener("offline", setNet);
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (view === "prefs") render(); });
 
 /* ---------- Chat ---------- */
@@ -355,13 +420,13 @@ async function runChat(c) {
   const a = c.msgs[c.msgs.length - 1], input = c.msgs.slice(0, -1).filter((m) => m.content && !m.error).map((m) => ({ role: m.role, content: m.content }));
   const upd = (t) => { a.content = t; a.status = ""; if (view === "chat" && cur === c.id) paint(a); };
   const stat = (s) => { a.status = s; if (view === "chat" && cur === c.id) paint(a); };
-  const r = await assistantRequest(input, upd, stat, LOCALSYS, 128, 0.15, "chat");
+  const r = await assistantRequest(input, upd, stat, undefined, 128, 0.15, "chat");
   a.content = r.out; a.via = r.via; a.status = ""; if (r.err) a.error = r.err; if (!a.content && !a.error) c.msgs.pop();
   save(); if (view === "chat" && cur === c.id) render();
 }
 function send(text) {
   text = (text || "").trim(); if (!text || busy) return;
-  const eng = chatEngine(); if (eng === "none" || eng === "nolocal") return toast(eng === "none" ? OFFMSG : "Offline AI is not set up yet. See Settings.");
+  const eng = chatEngine(); if (eng === "none" || eng === "nolocal" || eng === "checking") return toast(eng === "checking" ? "Connecting to the AI server…" : !online ? OFFMSG : "No AI is connected yet. Open Settings.");
   let c = chat(); if (!c) { c = { id: uid(), title: text.slice(0, 48), msgs: [], ts: Date.now() }; S.chats.unshift(c); cur = c.id; }
   draft = ""; c.msgs.push({ role: "user", content: text }, { role: "assistant", content: "" }); c.ts = Date.now(); log("chat", text); view = "chat"; render(); runChat(c);
 }
@@ -597,6 +662,7 @@ document.addEventListener("click", (e) => {
   else if (a === "newchat") { if (busy && ctl) ctl.abort(); cur = null; draft = ""; go("chat"); }
   else if (a === "clearchat") { if (!sureChat) { sureChat = true; render(); } else { if (busy && ctl) ctl.abort(); S.chats = S.chats.filter((c) => c.id !== cur); cur = null; sureChat = false; save(); render(); toast("Conversation cleared"); } }
   else if (a === "export") { const c = chat(); if (c) dl(`nexa-chat-${slug(c.title)}.md`, new Blob([`# ${c.title}\n\n` + c.msgs.map((m) => `**${m.role === "user" ? "You" : "Nexa AI"}:**\n\n${m.content}`).join("\n\n---\n\n")], { type: "text/markdown" })); }
+  else if (a === "rename") { ren = d.id; render(); const i = $("#rn"); if (i) { i.focus(); i.select(); } }
   else if (a === "flip") { S.theme = isDark() ? "light" : "dark"; theme(); save(); side(); }
   else if (a === "theme") { S.theme = d.t; theme(); save(); render(); }
   else if (a === "style") { S.style = d.t; save(); render(); }
@@ -642,13 +708,19 @@ document.addEventListener("click", (e) => {
   else if (a === "vsrt" && VM.data) dl(`nexa-subtitles-${slug(VM.data.title)}.srt`, new Blob([videoSrt()], { type: "application/x-subrip;charset=utf-8" }));
   else if (a === "cpcode") copy(b.closest(".code").querySelector("code").textContent);
   else if (a === "copy") { if (d.i === "tool") copy(currentOut(view)); else { const c = chat(); if (c) copy(c.msgs[+d.i].content); } }
-  else if (a === "regen") { const c = chat(); if (!c || busy) return; const eng = chatEngine(); if (eng === "none" || eng === "nolocal") return toast(OFFMSG); c.msgs[c.msgs.length - 1] = { role: "assistant", content: "" }; render(); runChat(c); }
+  else if (a === "regen") { const c = chat(); if (!c || busy) return; const eng = chatEngine(); if (eng === "none" || eng === "nolocal" || eng === "checking") return toast(!online ? OFFMSG : "No AI is connected yet. Open Settings."); c.msgs[c.msgs.length - 1] = { role: "assistant", content: "" }; render(); runChat(c); }
   else if (a === "nvex") { NV.text = vis.SAMPLE; render(); }
+  else if (a === "nvai") nvAi(d.k);
+  else if (a === "nvaicopy") copy(NV.ai.out);
+  else if (a === "nvaisave") { const body = NV.ai.out.trim(); if (body) { const it = { id: uid(), kind: "text", tool: "notes", title: NVAI[NV.ai.kind][0] + ": " + NV.text.trim().split("\n")[0].replace(/^#+\s*/, "").slice(0, 40), body, ts: Date.now() }; db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full.")); } }
+  else if (a === "nvaidl") { if (NV.ai.out) dl(`nexa-notes-${slug(NVAI[NV.ai.kind][0])}.${d.f}`, new Blob([NV.ai.out], { type: "text/plain" })); }
   else if (a === "nvtab") { NV.tab = d.t; render(); }
   else if (a === "fcflip") b.classList.toggle("fl");
   else if (a === "nvsvg") { if (NV.text.trim()) dl("nexa-mindmap.svg", new Blob([vis.mindmapSVG(vis.parseNotes(NV.text).root)], { type: "image/svg+xml" })); }
   else if (a === "nvpng") { if (NV.text.trim()) nvPng(); }
   else if (a === "nvsave") { const body = NV.text.trim(); if (body) { const it = { id: uid(), kind: "text", tool: "notes", title: body.split("\n")[0].replace(/^#+\s*/, "").slice(0, 60), body, ts: Date.now() }; db.put("saved", it).then(() => { LIB.saved.unshift(it); toast("Saved to Library"); }).catch(() => toast("Could not save. Device storage may be full.")); } }
+  else if (a === "apisave") { const v = cloud.setApi(($("#apiurl") || {}).value); if (!v) { toast("Enter a full https:// address."); return; } cloudCheck().then(() => { render(); toast(CL.state === "ready" ? "Online AI connected" : CL.note || "Saved"); }); render(); }
+  else if (a === "apiclear") { cloud.setApi(""); CL.state = "none"; CL.note = ""; render(); toast("Disconnected"); }
   else if (a === "laSetup") laSetup();
   else if (a === "laGet") laGet(d.id);
   else if (a === "laRemove") laRemove();
@@ -656,14 +728,21 @@ document.addEventListener("click", (e) => {
   else if (a === "persist") db.keepSafe().then((ok) => toast(ok ? "Your data is protected from automatic clean-up." : "This browser decided not to guarantee it. Your data is still saved."));
   else if (a === "clear") {
     if (!sure) { sure = true; render(); return; }
-    S = { ...S, name: "", role: "", style: "balanced", engine: "auto", chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
+    S = { ...S, name: "", role: "", style: "balanced", engine: "auto", chats: [], runs: 0, acts: [], projects: [], milestones: [], portfolio: {}, ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
     cur = null; draft = ""; sure = false; IM.jobs = []; IM.p = ""; VM.data = null; PDF.file = null; PDF.out = ""; NV.text = ""; vstop();
     for (const k in T) T[k] = { v: "", out: "", err: "" };
     for (const u of URLS.values()) URL.revokeObjectURL(u); URLS.clear(); LIB.images = []; LIB.saved = [];
-    Promise.all([db.clear("images"), db.clear("saved")]).catch(() => {}); save(); render(); toast("All data deleted");
+    Promise.all([db.clear("images"), db.clear("saved"), db.clear("vault")]).catch(() => {}); ws.state.vault = []; ws.state.sel = null; ws.state.idea = { text: "", out: "", err: "", busy: false, saved: false }; ws.ensure(S); save(); render(); toast("All data deleted");
   }
 });
+function commitRename(ok) {
+  if (!ren) return; const id = ren.replace(/^h/, ""), i = $("#rn"), c = S.chats.find((x) => x.id === id); ren = null;
+  if (ok && c && i && i.value.trim()) { c.title = i.value.trim().slice(0, 80); save(); toast("Renamed"); }
+  render();
+}
+document.addEventListener("focusout", (e) => { if (e.target.id === "rn" && ren) setTimeout(() => commitRename(true), 0); });
 document.addEventListener("keydown", (e) => {
+  if (e.target.id === "rn") { if (e.key === "Enter") { e.preventDefault(); commitRename(true); } else if (e.key === "Escape") { e.preventDefault(); commitRename(false); } return; }
   if (e.target.id === "inp" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(e.target.value); }
   if (e.target.id === "tin" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runStudio(); }
   if (e.target.id === "ipr" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (online) runImage(); }
@@ -671,7 +750,8 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("change", (e) => {
   const t = e.target;
-  if (t.id === "pdff") takePdf(t.files[0]);
+  if (t.id === "nvfile") { const f = t.files[0]; t.value = ""; nvUpload(f); }
+  else if (t.id === "pdff") takePdf(t.files[0]);
   else if (t.id === "pdft") { PDF.task = t.value; render(); }
   else if (t.id === "eng") { S.engine = t.value; save(); toast("Chat engine updated"); }
   else if (t.id === "enh") { S.ip.enh = t.checked; save(); }
@@ -698,4 +778,4 @@ document.addEventListener("drop", (e) => { if (drop() && drop().contains(e.targe
 
 /* ---------- Start ---------- */
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
-theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib();
+theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib(); ws.loadVault(); cloudCheck();

@@ -19,8 +19,17 @@ export function md(src) {
   let para = [];
   const fp = () => { if (para.length) { out.push("<p>" + para.map(inl).join("<br>") + "</p>"); para = []; } };
   const fl = () => { if (list) { out.push(`<${list.t}>${list.i.map((x) => `<li>${inl(x)}</li>`).join("")}</${list.t}>`); list = null; } };
-  for (const line of t.split("\n")) {
+  const rows = t.split("\n"), cells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const isSep = (r) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(r || "") && (r || "").includes("-");
+  for (let ix = 0; ix < rows.length; ix++) {
+    const line = rows[ix];
     let m;
+    if (line.includes("|") && isSep(rows[ix + 1])) {
+      fp(); fl(); const head = cells(line); let j = ix + 2; const body = [];
+      while (j < rows.length && rows[j].includes("|") && rows[j].trim()) { body.push(cells(rows[j])); j++; }
+      out.push(`<div class="tbl"><table><thead><tr>${head.map((c) => `<th>${inl(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${head.map((_, k) => `<td>${inl(r[k] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      ix = j - 1; continue;
+    }
     if (/^\u0001\d+\u0001$/.test(line.trim())) { fp(); fl(); out.push(line.trim()); }
     else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { fp(); fl(); const n = m[1].length + 1; out.push(`<h${n}>${inl(m[2])}</h${n}>`); }
     else if ((m = line.match(/^\s*[-*]\s+(.*)$/))) { fp(); if (!list || list.t !== "ul") { fl(); list = { t: "ul", i: [] }; } list.i.push(m[1]); }

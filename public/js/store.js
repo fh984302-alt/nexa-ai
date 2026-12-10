@@ -1,17 +1,17 @@
 // Device storage for images and saved texts (IndexedDB, with a memory fallback).
 // Images are stored as Blobs, so they are small and work offline.
 const NAME = "nexa";
-const mem = { images: new Map(), saved: new Map() };
+const STORES = ["images", "saved", "vault"];
+const mem = { images: new Map(), saved: new Map(), vault: new Map() };
 let opening = null;
 
 function open() {
   if (opening) return opening;
   opening = new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") return reject(new Error("no indexedDB"));
-    const r = indexedDB.open(NAME, 1);
+    const r = indexedDB.open(NAME, 2);
     r.onupgradeneeded = () => {
-      r.result.createObjectStore("images", { keyPath: "id" });
-      r.result.createObjectStore("saved", { keyPath: "id" });
+      for (const n of STORES) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: "id" });
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);

@@ -1,0 +1,53 @@
+# Online AI setup (one time, free to start)
+
+Nexa AI's website lives on GitHub Pages, which cannot hide a secret key. So the AI key lives in a tiny
+**Cloudflare Worker** (free plan). The website talks to the Worker, and the Worker talks to the AI company.
+The key is never in the website, in GitHub or in the browser.
+
+> Roman Urdu: Website GitHub Pages par hai, wahan secret key chhupai nahi ja sakti. Isliye key ek chhote
+> Cloudflare Worker mein rakhte hain. Ye sab ek baar karna hai, aur Cloudflare ka free plan kaafi hai.
+
+## What you need (all free accounts, no card was needed when this was written, check the sites)
+
+1. A **free AI key**: either
+   - Google Gemini: https://aistudio.google.com (Get API key), or
+   - Groq: https://console.groq.com (API Keys).
+2. A **free Cloudflare account**: https://dash.cloudflare.com/sign-up
+
+Both AI companies give a free tier **with limits** (requests per minute and per day). The limits and the model
+names change over time, so check their pages. Nexa AI shows a clear message when a limit is reached. Nothing here is unlimited.
+
+## Steps (about 10 minutes)
+
+1. In Cloudflare open **Workers & Pages**, then **Create**, then **Create Worker**. Name it `nexa-ai-api` and press **Deploy**.
+2. Press **Edit code**. Delete the sample code, paste the whole file `worker/worker.js` from this repository, then press **Deploy**.
+3. Open the Worker's **Settings**, then **Variables and Secrets**, and add:
+   | Type | Name | Value |
+   |---|---|---|
+   | **Secret** | `GEMINI_API_KEY` (or `GROQ_API_KEY`) | your key |
+   | Text | `ALLOWED_ORIGINS` | `https://fh984302-alt.github.io` |
+   | Text, optional | `GEMINI_MODEL` or `GROQ_MODEL` | a model name from the provider's docs |
+   | Text, optional | `NEXA_PROVIDER` | `gemini` or `groq` (only if you added both keys) |
+
+   Always add the key as a **Secret** (hidden), never as plain text. Never paste it into GitHub or into chat.
+4. Test: open `https://nexa-ai-api.<your-name>.workers.dev/health` in a browser. You should see
+   `{"ok":true,"configured":true,...}`. If `configured` is `false`, the key is missing.
+5. Connect the website: open Nexa AI, then **Settings**, then **Online AI**, paste the Worker address and press **Save**.
+   It shows "Connected". (The address is not a secret. To make it the default for everyone, put it in `public/config.js`
+   and push.)
+
+## What protects you
+
+- The Worker only answers requests that come from the allowed website (`ALLOWED_ORIGINS`).
+- Each visitor is limited to 15 messages per minute, and every message is size-checked.
+- Cloudflare's free plan allows 100,000 requests a day, and the AI company's own free limits apply on top.
+- If a key ever leaks, delete it at the AI company and create a new one. Then update the Worker secret.
+
+## If something is wrong
+
+| What you see | What it means |
+|---|---|
+| "Connect the online AI in Settings" | No Worker address saved yet. |
+| "The server is running but has no AI key" | Add the secret in step 3. |
+| "Could not reach the AI server" | Wrong address, or no internet. |
+| "The AI is busy" | A free limit was reached. Wait a minute, or try later. |

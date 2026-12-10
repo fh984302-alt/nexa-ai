@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { handle, validate, geminiContents, provider } from "../worker/worker.js";
+const ORIGIN = "https://fh984302-alt.github.io";
+const sse = (lines) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const l of lines) c.enqueue(e.encode(l)); c.close(); } }), { status: 200 });
+const gem = (...t) => sse(t.map((x) => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: x }] } }] })}\r\n\r\n`));
+const req = (body, o = ORIGIN, method = "POST", path = "/chat") => new Request("https://w.example" + path, { method, headers: { "content-type": "application/json", ...(o ? { origin: o } : {}), "cf-connecting-ip": "1.2.3." + Math.floor(Math.random() * 250) }, body: method === "POST" ? JSON.stringify(body) : undefined });
+const M = [{ role: "user", content: "Hi" }];
+const env = { GEMINI_API_KEY: "SECRET-KEY-123" };
+const text = async (r) => await r.text();
+
+// health never leaks the key
+let r = await handle(req(null, ORIGIN, "GET", "/health"), env); let j = await r.json();
+assert.deepEqual([j.ok, j.configured, j.provider], [true, true, "gemini"]); assert.ok(!JSON.stringify(j).includes("SECRET"));
+j = await (await handle(req(null, ORIGIN, "GET", "/health"), {})).json(); assert.equal(j.configured, false);
+
+// streaming + request shape (key in header only, never in URL or body)
+let seen;
+r = await handle(req({ messages: [{ role: "user", content: "Hello" }, { role: "assistant", content: "Hi!" }, { role: "user", content: "and why?" }], system: "Explain step by step." }), env, async (u, init) => { seen = { u, init }; return gem("Hel", "lo ", "world"); });
+assert.equal(r.status, 200); assert.equal(await text(r), "Hello world"); assert.equal(r.headers.get("access-control-allow-origin"), ORIGIN);
+assert.ok(!seen.u.includes("SECRET") && !seen.init.body.includes("SECRET")); assert.equal(seen.init.headers["x-goog-api-key"], "SECRET-KEY-123");
+const sent = JSON.parse(seen.init.body); assert.equal(sent.contents.length, 3); assert.equal(sent.contents[1].role, "model"); assert.equal(sent.contents[2].parts[0].text, "and why?");
+assert.ok(sent.systemInstruction.parts[0].text.includes("Roman Urdu") && sent.systemInstruction.parts[0].text.includes("Explain step by step."));
+assert.ok(seen.u.includes("streamGenerateContent?alt=sse"));
+
+// groq provider
+const genv = { GROQ_API_KEY: "G-KEY" }; assert.equal(provider(genv).name, "groq");
+r = await handle(req({ messages: M }), genv, async (u, init) => { assert.equal(init.headers.authorization, "Bearer G-KEY"); assert.equal(JSON.parse(init.body).messages[0].role, "system"); return sse(['data: {"choices":[{"delta":{"content":"Ja"}}]}\n\n', 'data: {"choices":[{"delta":{"content":"wab"}}]}\n\n', "data: [DONE]\n\n"]); });
+assert.equal(await text(r), "Jawab"); assert.equal(provider({ GEMINI_API_KEY: "a", GROQ_API_KEY: "b", NEXA_PROVIDER: "groq" }).name, "groq");
+
+// security and validation
+assert.equal((await handle(req({ messages: M }, "https://evil.example"), env, async () => gem("x"))).status, 403);
+assert.equal((await handle(req({ messages: M }, ""), env, async () => gem("x"))).status, 403);
+assert.equal((await handle(req({ messages: M }), {}, async () => gem("x"))).status, 503);
+assert.equal((await handle(req({ messages: [] }), env)).status, 400);
+assert.equal((await handle(req({ messages: [{ role: "system", content: "x" }] }), env)).status, 400);
+assert.equal((await handle(req({ messages: [{ role: "assistant", content: "x" }] }), env)).status, 400);
+assert.equal((await handle(req({ messages: [{ role: "user", content: "a".repeat(9000) }] }), env)).status, 400);
+assert.equal((await handle(new Request("https://w.example/chat", { method: "POST", headers: { origin: ORIGIN }, body: "not json" }), env)).status, 400);
+assert.equal((await handle(req(null, ORIGIN, "GET", "/chat"), env)).status, 405);
+assert.equal((await handle(req(null, ORIGIN, "GET", "/nope"), env)).status, 404);
+assert.equal((await handle(new Request("https://w.example/chat", { method: "OPTIONS", headers: { origin: ORIGIN } }), env)).status, 204);
+assert.equal((await handle(new Request("https://w.example/chat", { method: "OPTIONS", headers: { origin: "https://evil.example" } }), env)).status, 403);
+assert.equal((await handle(req({ messages: M }, "http://localhost:8080"), { ...env, ALLOW_LOCALHOST: "1" }, async () => gem("ok"))).status, 200);
+assert.equal(validate({ messages: M, system: "x".repeat(3000) }), "The instruction is too long.");
+
+// provider errors become friendly messages, never the raw error and never the key
+for (const [st, re, code] of [[401, /key was rejected/, 503], [403, /key was rejected/, 503], [404, /model name was not found/, 404], [429, /limit was reached/, 429], [500, /having trouble/, 502]]) {
+  r = await handle(req({ messages: M }), env, async () => new Response('{"error":{"message":"raw SECRET-KEY-123"}}', { status: st }));
+  assert.equal(r.status, code, "status " + st); const e = (await r.json()).error; assert.match(e, re); assert.ok(!e.includes("SECRET"));
+}
+// timeout
+r = await handle(req({ messages: M }), env, async () => { throw new Error("abort"); }); assert.equal(r.status, 504);
+// empty or blocked answers are reported, not shown as success
+r = await handle(req({ messages: M }), env, async () => sse(["data: {}\n\n"])); assert.match(await text(r), /\[\[nexa-error\]\]The AI sent an empty answer/);
+r = await handle(req({ messages: M }), env, async () => sse([`data: ${JSON.stringify({ promptFeedback: { blockReason: "SAFETY" } })}\n\n`])); assert.match(await text(r), /nexa-error\]\]The AI could not answer/);
+// stream broken half way
+r = await handle(req({ messages: M }), env, async () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"Part"}]}}]}\n\n')); }, pull() { throw new Error("boom"); } }), { status: 200 }));
+const partial = await text(r); assert.ok(partial.startsWith("Part") && partial.includes("[[nexa-error]]"));
+// merged roles
+assert.equal(geminiContents([{ role: "user", content: "a" }, { role: "user", content: "b" }]).length, 1);
+// rate limit
+const ip = { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": "9.9.9.9" }; let last;
+for (let i = 0; i < 17; i++) last = await handle(new Request("https://w.example/chat", { method: "POST", headers: ip, body: JSON.stringify({ messages: M }) }), env, async () => gem("x"));
+assert.equal(last.status, 429);
+console.log("worker checks passed");

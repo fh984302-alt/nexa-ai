@@ -1,0 +1,9 @@
+name = "nexa-ai-api"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# Secrets are NOT stored here. Add GEMINI_API_KEY (or GROQ_API_KEY) in the Cloudflare dashboard:
+# Workers & Pages > nexa-ai-api > Settings > Variables and Secrets > Add (type: Secret)
+[vars]
+ALLOWED_ORIGINS = "https://fh984302-alt.github.io"

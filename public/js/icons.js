@@ -36,15 +36,21 @@ const P = {
   layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
   cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
   wand: '<path d="m15 4 1.5 3L20 8.5 16.5 10 15 13l-1.5-3L10 8.5 13.5 7z"/><path d="m4 20 9-9"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  vault: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   wifioff: '<path d="M1 1l22 22"/><path d="M16.7 11.1A11 11 0 0 1 21.5 14"/><path d="M5 12.6a11 11 0 0 1 5.2-2.6"/><path d="M8.5 16.4a6 6 0 0 1 7 0"/><path d="M12 20h.01"/>',
 };
 export const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
 
 export const logo = (id) =>
-  `<svg class="logo-svg" viewBox="0 0 64 64" role="img" aria-label="Nexa AI logo"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#${id})"/><path d="M19 46V18h5.2l16.6 20.4V18H46v28h-5.2L24.2 25.6V46z" fill="#fff"/><path d="M48 9l1.6 4.4L54 15l-4.4 1.6L48 21l-1.6-4.4L42 15l4.4-1.6z" fill="#fff"/></svg>`;
+  `<svg class="logo-svg" viewBox="0 0 64 64" role="img" aria-label="Nexa AI logo"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8A5A34"/><stop offset="1" stop-color="#C99560"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#${id})"/><path d="M19 46V18h5.2l16.6 20.4V18H46v28h-5.2L24.2 25.6V46z" fill="#fff"/><path d="M48 9l1.6 4.4L54 15l-4.4 1.6L48 21l-1.6-4.4L42 15l4.4-1.6z" fill="#fff"/></svg>`;
 
 export const HERO_ILL =
-  '<svg class="ill" viewBox="0 0 240 200" aria-hidden="true"><circle cx="120" cy="100" r="82" fill="none" stroke="#fff" stroke-opacity=".28" stroke-dasharray="3 7"/><circle cx="120" cy="100" r="54" fill="none" stroke="#fff" stroke-opacity=".4"/><circle cx="120" cy="100" r="32" fill="#fff" fill-opacity=".16"/><path d="M120 78l5.2 12.8L138 96l-12.8 5.2L120 114l-5.2-12.8L102 96l12.8-5.2z" fill="#fff"/><g class="orb"><circle cx="202" cy="100" r="8" fill="#22D3EE"/><circle cx="38" cy="100" r="5" fill="#fff" fill-opacity=".8"/></g><g class="orb2"><circle cx="120" cy="46" r="6" fill="#C4B5FD"/><circle cx="120" cy="154" r="4" fill="#fff" fill-opacity=".7"/></g><rect x="26" y="22" width="26" height="16" rx="6" fill="#fff" fill-opacity=".22"/><rect x="190" y="152" width="30" height="16" rx="6" fill="#fff" fill-opacity=".22"/></svg>';
+  '<svg class="ill" viewBox="0 0 240 200" aria-hidden="true"><circle cx="120" cy="100" r="82" fill="none" stroke="#fff" stroke-opacity=".28" stroke-dasharray="3 7"/><circle cx="120" cy="100" r="54" fill="none" stroke="#fff" stroke-opacity=".4"/><circle cx="120" cy="100" r="32" fill="#fff" fill-opacity=".16"/><path d="M120 78l5.2 12.8L138 96l-12.8 5.2L120 114l-5.2-12.8L102 96l12.8-5.2z" fill="#fff"/><g class="orb"><circle cx="202" cy="100" r="8" fill="#C99560"/><circle cx="38" cy="100" r="5" fill="#fff" fill-opacity=".8"/></g><g class="orb2"><circle cx="120" cy="46" r="6" fill="#EBD6B5"/><circle cx="120" cy="154" r="4" fill="#fff" fill-opacity=".7"/></g><rect x="26" y="22" width="26" height="16" rx="6" fill="#fff" fill-opacity=".22"/><rect x="190" y="152" width="30" height="16" rx="6" fill="#fff" fill-opacity=".22"/></svg>';
 
 export const CHAT_ILL =
   '<svg class="ill" viewBox="0 0 160 120" aria-hidden="true"><rect x="12" y="14" width="86" height="50" rx="14" fill="var(--panel2)" stroke="var(--line)" stroke-width="1.5"/><path d="M30 64l-2 14 14-14z" fill="var(--panel2)" stroke="var(--line)" stroke-width="1.5" stroke-linejoin="round"/><rect x="26" y="28" width="46" height="6" rx="3" fill="var(--p)" fill-opacity=".5"/><rect x="26" y="42" width="58" height="6" rx="3" fill="var(--c)" fill-opacity=".5"/><rect x="62" y="64" width="86" height="42" rx="14" fill="var(--p)"/><path d="M130 106l2 10-12-10z" fill="var(--p)"/><rect x="76" y="76" width="56" height="6" rx="3" fill="#fff" fill-opacity=".85"/><rect x="76" y="89" width="34" height="6" rx="3" fill="#fff" fill-opacity=".6"/><path d="M134 12l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="var(--c)"/></svg>';

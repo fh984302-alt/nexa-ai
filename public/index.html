@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://*.workers.dev https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; worker-src 'self' blob: https://cdn.jsdelivr.net; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Nexa AI</title>
 <meta name="description" content="Nexa AI is an AI studio with optional on-device AI, writing, coding, study, translation, PDF help and local tools.">
-<meta name="theme-color" content="#7C4DFF">
+<meta name="theme-color" content="#F7F1E7">
 <meta property="og:title" content="Nexa AI">
 <meta property="og:description" content="Your Intelligence. Beyond Limits. Download the on-device model once, then chat, write, code and study offline.">
 <meta property="og:type" content="website">
@@ -17,7 +18,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=21">
+<script src="./config.js"></script>
 </head>
 <body>
 <div id="netbar" hidden role="status">You are offline. Nexa AI still works offline once the free offline AI is set up.</div>
@@ -32,6 +34,6 @@
 <div id="lb" hidden></div>
 <div class="toast" id="toast" role="status"></div>
 <noscript><p style="padding:24px;font-family:sans-serif">Nexa AI needs JavaScript. Please turn it on in your browser.</p></noscript>
-<script type="module" src="./app.js?v=20"></script>
+<script type="module" src="./app.js?v=21"></script>
 </body>
 </html>
