@@ -43,11 +43,16 @@ export async function chat(messages, { onText = () => {}, signal, system, maxTok
   const api = getApi();
   if (!api) throw new Error("The online AI server is not connected. Add its address in Settings.");
   let res;
-  try {
-    res = await fetch(api + "/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages, system, maxTokens, temperature }), signal });
-  } catch (e) {
-    if (e && e.name === "AbortError") throw e;
-    throw new Error(navigator.onLine ? "Could not reach the AI server. Please try again in a moment." : "You are offline. The online AI needs internet.");
+  for (let attempt = 0; ; attempt++) {
+    try { res = await fetch(api + "/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages, system, maxTokens, temperature }), signal }); break; }
+    catch (e) {
+      if (e && e.name === "AbortError") throw e;
+      if (!navigator.onLine) throw new Error("You are offline. The online AI needs internet.");
+      // One quiet retry: the AI server may just have been updated or the phone's network blinked.
+      if (attempt === 0) { await new Promise((r) => setTimeout(r, 1500)); if (signal && signal.aborted) throw new DOMException("Stopped", "AbortError"); continue; }
+      let reach = false; try { await fetch(api + "/health", { mode: "no-cors", cache: "no-store", signal }); reach = true; } catch { /* really unreachable */ }
+      throw new Error(reach ? "The AI server is online but did not accept this request. Please try again in a moment." : "Could not reach the AI server. Check your internet (try Wi-Fi or mobile data) and try again.");
+    }
   }
   if (!res.ok) {
     let m = ""; try { m = (await res.json()).error || ""; } catch { /* ignore */ }

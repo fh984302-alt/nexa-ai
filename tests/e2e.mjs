@@ -15,6 +15,7 @@ await ctx.route(API + "/**", async (route) => {
   if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
   if (u.pathname === "/health") return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ ok: true, configured: true, provider: "gemini", model: "mock-model" }) });
   const body = JSON.parse(route.request().postData() || "{}"); mock.reqs.push(body);
+  if (mock.mode === "flaky" && !mock.failed) { mock.failed = true; return route.abort("failed"); }
   if (mock.mode === "429") return route.fulfill({ status: 429, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ error: "The AI is busy right now. Please wait a minute and try again." }) });
   if (mock.delay) await new Promise((r) => setTimeout(r, mock.delay));
   const msgs = body.messages || [], last = msgs[msgs.length - 1].content;
@@ -56,6 +57,7 @@ await page.reload(); await page.waitForSelector("#msgs"); await page.waitForTime
 check("conversation survives refresh", (await $(".chead b").innerText()) === "Biology chat" && (await $(".m").count()) >= 6);
 // error state
 mock.mode = "429"; await $("#inp").fill("another question"); await $("#inp").press("Enter"); await page.waitForSelector(".m.a .err"); check("friendly provider error shown", (await $(".m.a .err").last().innerText()).includes("busy"));
+mock.mode = "flaky"; mock.failed = false; await $("#inp").fill("flaky network question"); await $("#inp").press("Enter"); await page.waitForFunction(() => (() => { const a = [...document.querySelectorAll(".m.a")].pop(); return a && !a.querySelector(".err") && a.innerText.includes("Follow-up answer"); })(), null, { timeout: 15000 }).then(() => ok("one network failure is retried quietly and the answer arrives"), (e) => bad("network retry", e.message)); mock.mode = "ok";
 mock.mode = "ok";
 // stop generation
 await nav("home"); await $('[data-a="newchat"]').first().click(); mock.delay = 4000; await $("#inp").fill("slow one"); await $("#inp").press("Enter"); await page.waitForSelector('[data-a="stop"]'); await $('[data-a="stop"]').click(); await page.waitForTimeout(300);
@@ -126,7 +128,7 @@ const files = ["app.js", "index.html", "config.js", "js/cloud.js", "js/workspace
 
 // PWA: service worker, versioned cache, offline reload
 await page.reload(); await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForTimeout(800);
-const caches = await page.evaluate(() => caches.keys()); check("service worker cache is v22", caches.includes("nexa-v22"), caches.join());
+const caches = await page.evaluate(() => caches.keys()); check("service worker cache is v23", caches.includes("nexa-v23"), caches.join());
 const mf = await (await page.request.get(base + "/manifest.webmanifest")).json(); check("manifest is valid for install", mf.display === "standalone" && mf.icons.length >= 3);
 await ctx.setOffline(true); await page.reload(); await page.waitForSelector("#main"); check("app opens offline", (await $("#main").innerText()).length > 30); await nav("projects"); check("projects readable offline", (await $(".pcard").count()) === 1); await ctx.setOffline(false);
 
