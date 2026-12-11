@@ -230,3 +230,14 @@ svg.mmsvg{stroke:none;fill:none;display:block;max-width:none}
 html.tt *,html.tt *::before,html.tt *::after{transition:background-color .35s ease,border-color .35s ease,color .35s ease,box-shadow .35s ease,fill .35s ease,stroke .35s ease!important}
 @media (prefers-reduced-motion:reduce){html.tt *{transition:none!important}}
 .chip svg{width:15px;height:15px;margin-right:6px;vertical-align:-3px}
+
+/* sign-in screen */
+.gate{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:20px max(16px,env(safe-area-inset-right,0px)) 20px max(16px,env(safe-area-inset-left,0px));background:radial-gradient(1000px 520px at 50% -10%,var(--lb),transparent 70%),var(--bg);overflow:auto}
+.gate[hidden]{display:none}
+.gcard{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:28px 24px;box-shadow:var(--shg);display:flex;flex-direction:column;gap:12px}
+.gcard .logo-svg{width:56px;height:56px;border-radius:16px}.gcard h1{font-size:26px;margin:6px 0 0}.gcard p{margin:0}
+.gcard label{font-weight:600;font-size:14px;margin-top:6px}
+.grow{display:flex;gap:8px}.grow input{flex:1;min-width:0}
+.gcard input{padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
+.gcard .btn{justify-content:center}.gcard .warn{margin:0}
+body.gated #side,body.gated .top,body.gated #main{visibility:hidden}

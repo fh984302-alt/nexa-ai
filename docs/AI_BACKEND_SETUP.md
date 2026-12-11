@@ -60,3 +60,14 @@ names change over time, so check their pages. Nexa AI shows a clear message when
 - An interrupted download keeps the files that finished. "Continue download" fetches only the missing ones (a half-downloaded file starts again from its beginning).
 - Clearing site data, private mode or uninstalling the browser removes the model. Nexa AI then shows "not installed" and offers the download again. Some browsers (for example Safari) may clear data of sites not used for a while.
 - App updates never touch the model cache.
+
+## Sign-in with an access code (required)
+
+Nexa AI opens only after someone enters an access code, and the AI server refuses every request without a valid code.
+
+1. In Cloudflare open the Worker `nexa-ai-api`, then Settings, then Variables and Secrets, then Add.
+2. Type: **Secret**. Name: `ACCESS_CODES`. Value: your code, at least 6 characters (a long one such as `mango-river-4821` is better). For several codes separate them with commas: `code-one-1234,code-two-5678`.
+3. Deploy. Share a code only with the people who should use the app. To stop one person, remove their code from the list and deploy.
+
+Until `ACCESS_CODES` is set, the app and the AI stay locked (this is on purpose). The code is checked by the Worker. The login screen alone cannot protect the AI, because the app files themselves are public.
+Notes, Vault and other on-device features run in the visitor's own browser and cost nothing, but they are also behind the sign-in screen.

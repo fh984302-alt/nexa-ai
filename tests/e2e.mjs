@@ -9,11 +9,12 @@ const check = (n, c, e) => (c ? ok(n) : bad(n, e));
 const PLAN = "## Improved idea\nA study planner app for exam season.\n\n## Goals\n- Reduce stress\n\n## Tasks\n- Research competitors\n- Design the screens\n- Build a prototype\n- Test with five students\n\n## Milestones\n- Research done\n- Prototype ready\n- Launch\n\n## Resources\n- Figma\n\n## Roadmap\n| Phase | Work |\n|---|---|\n| Week 1 | Research |";
 const mock = { mode: "ok", reqs: [], delay: 0 };
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
-await ctx.addInitScript((api) => { try { if (!localStorage.getItem("nexa.api") && !sessionStorage.getItem("nexa.noapi")) localStorage.setItem("nexa.api", api); } catch {} }, API);
+await ctx.addInitScript((api) => { try { localStorage.setItem("nexa.code", "test-code-123"); if (!localStorage.getItem("nexa.api") && !sessionStorage.getItem("nexa.noapi")) localStorage.setItem("nexa.api", api); } catch {} }, API);
 await ctx.route(API + "/**", async (route) => {
-  const u = new URL(route.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
+  const u = new URL(route.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-nexa-code" };
   if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
   if (u.pathname === "/health") return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ ok: true, configured: true, provider: "gemini", model: "mock-model" }) });
+  if (u.pathname === "/verify") return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: "{\"ok\":true}" });
   const body = JSON.parse(route.request().postData() || "{}"); mock.reqs.push(body);
   if (mock.mode === "flaky" && !mock.failed) { mock.failed = true; return route.abort("failed"); }
   if (mock.mode === "429") return route.fulfill({ status: 429, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ error: "The AI is busy right now. Please wait a minute and try again." }) });
@@ -128,7 +129,7 @@ const files = ["app.js", "index.html", "config.js", "js/cloud.js", "js/workspace
 
 // PWA: service worker, versioned cache, offline reload
 await page.reload(); await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForTimeout(800);
-const caches = await page.evaluate(() => caches.keys()); check("service worker cache is v23", caches.includes("nexa-v23"), caches.join());
+const caches = await page.evaluate(() => caches.keys()); check("service worker cache is v24", caches.includes("nexa-v24"), caches.join());
 const mf = await (await page.request.get(base + "/manifest.webmanifest")).json(); check("manifest is valid for install", mf.display === "standalone" && mf.icons.length >= 3);
 await ctx.setOffline(true); await page.reload(); await page.waitForSelector("#main"); check("app opens offline", (await $("#main").innerText()).length > 30); await nav("projects"); check("projects readable offline", (await $(".pcard").count()) === 1); await ctx.setOffline(false);
 

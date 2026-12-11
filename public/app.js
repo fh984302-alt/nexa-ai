@@ -5,6 +5,7 @@ import * as db from "./js/store.js";
 import * as off from "./js/offline.js?v=17";
 import * as vis from "./js/visual.js";
 import * as cloud from "./js/cloud.js";
+import * as gate from "./js/gate.js";
 import * as ws from "./js/workspace.js";
 
 const $ = (s) => document.querySelector(s);
@@ -278,6 +279,7 @@ const V = {
     <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
     <h2>Backup and restore</h2>${ws.backupCard()}
     <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
+    <h2>Access</h2><div class="card"><p class="mut" style="margin-top:0">You are signed in with an access code on this device. Signing out only locks the app here. Your chats, notes and files stay on this device.</p><div class="bar"><button class="btn s" data-a="signout">Sign out</button></div></div>
     <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. AI prompts are processed by the optional on-device model. Nexa AI does not send prompts to a cloud AI provider.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
   },
 };
@@ -796,6 +798,7 @@ document.addEventListener("click", (e) => {
   else if (a === "laGet") laGet(d.id);
   else if (a === "laRemove") laRemove();
   else if (a === "laRepair") laRemove(true);
+  else if (a === "signout") { gate.setCode(""); location.reload(); }
   else if (a === "install") { if (installEvt) { installEvt.prompt(); installEvt = null; render(); } }
   else if (a === "persist") db.keepSafe().then((ok) => { LA.persisted = ok; laRefresh(); toast(ok ? "Your data is protected from automatic clean-up." : "This browser decided not to guarantee it. Your data is still saved."); });
   else if (a === "clear") {
@@ -850,4 +853,34 @@ document.addEventListener("drop", (e) => { if (drop() && drop().contains(e.targe
 
 /* ---------- Start ---------- */
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
-theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib(); ws.loadVault(); cloudCheck(); laCheck();
+/* ---------- Sign-in ---------- */
+let started = false;
+function startApp() { if (started) return; started = true; render(true); loadLib(); ws.loadVault(); cloudCheck(); laCheck(); }
+function showGate(note) {
+  let g = $("#gate");
+  if (!g) {
+    g = document.createElement("div"); g.id = "gate"; g.className = "gate"; g.setAttribute("role", "dialog"); g.setAttribute("aria-modal", "true"); g.setAttribute("aria-labelledby", "gt");
+    g.innerHTML = `<form class="gcard" id="gform" autocomplete="on">${logo("lgg")}<h1 id="gt">Sign in to Nexa AI</h1><p class="mut">Enter your access code to open the app.</p>
+      <label for="gcode">Access code</label><div class="grow"><input type="password" id="gcode" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your access code" required><button type="button" class="btn s" id="gshow" aria-label="Show or hide the code">Show</button></div>
+      <div id="gnote" class="warn err" role="alert" hidden></div><button class="btn" id="ggo" type="submit">Sign in</button>
+      <p class="note">Do not have a code? Ask the person who shared Nexa AI with you. Your code is saved on this device only.</p></form>`;
+    document.body.appendChild(g);
+    $("#gshow").addEventListener("click", () => { const i = $("#gcode"); i.type = i.type === "password" ? "text" : "password"; $("#gshow").textContent = i.type === "password" ? "Show" : "Hide"; });
+    $("#gform").addEventListener("submit", async (e) => {
+      e.preventDefault(); const code = $("#gcode").value.trim(); if (!code) return;
+      const go = $("#ggo"); go.disabled = true; go.textContent = "Checking…"; gateNote("");
+      const r = await gate.verify(cloud.getApi(), code);
+      go.disabled = false; go.textContent = "Sign in";
+      if (r.state === "ok") { gate.setCode(code); g.hidden = true; document.body.classList.remove("gated"); $("#gcode").value = ""; startApp(); toast("Signed in"); }
+      else gateNote(r.note);
+    });
+  }
+  g.hidden = false; document.body.classList.add("gated"); gateNote(note || ""); setTimeout(() => { const i = $("#gcode"); if (i) i.focus(); }, 50);
+}
+function gateNote(t) { const n = $("#gnote"); if (n) { n.textContent = t || ""; n.hidden = !t; } }
+addEventListener("nexa-signout", () => { gate.setCode(""); showGate("Your access code is not accepted any more. Please sign in again."); });
+theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online;
+if (gate.getCode()) {
+  startApp(); // returning user: open right away, then re-check the code quietly
+  gate.verify(cloud.getApi(), gate.getCode()).then((r) => { if (r.state === "bad") { gate.setCode(""); showGate("Your access code is not accepted any more. Please sign in again."); } }).catch(() => {});
+} else showGate();

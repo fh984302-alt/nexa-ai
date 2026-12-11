@@ -33,7 +33,7 @@ function originOk(origin, env) {
 }
 function cors(origin, env) {
   return originOk(origin, env)
-    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" }
+    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code", "access-control-max-age": "86400" }
     : { vary: "Origin" };
 }
 const reply = (status, error, headers = {}) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
@@ -146,16 +146,41 @@ function textStream(up, p) {
   });
 }
 
+// Access codes: ACCESS_CODES is a Worker Secret, comma separated. Nobody can use the AI without one.
+export const codeList = (env) => String(env.ACCESS_CODES || "").split(",").map((c) => c.trim()).filter((c) => c.length >= 6);
+function sameText(a, b) { // constant-time compare
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+export function codeStatus(req, env) { // "unset" | "missing" | "bad" | "ok"
+  const list = codeList(env); if (!list.length) return "unset";
+  const given = (req.headers.get("x-nexa-code") || "").trim(); if (!given) return "missing";
+  let ok = false; for (const c of list) if (sameText(given, c)) ok = true;
+  return ok ? "ok" : "bad";
+}
 export async function handle(req, env = {}, upstream = fetch) {
   const url = new URL(req.url), origin = req.headers.get("origin") || "", h = cors(origin, env);
   if (req.method === "OPTIONS") return new Response(null, { status: originOk(origin, env) ? 204 : 403, headers: h });
   if (url.pathname.endsWith("/health") && req.method === "GET") {
     const p = provider(env);
-    return new Response(JSON.stringify({ ok: true, configured: Boolean(p), provider: p ? p.name : null, model: p ? p.model : null }), { headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
+    return new Response(JSON.stringify({ ok: true, configured: Boolean(p), provider: p ? p.name : null, model: p ? p.model : null, needsCode: true, codeSet: codeList(env).length > 0 }), { headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
+  }
+  if (url.pathname.endsWith("/verify") && req.method === "POST") { // sign-in check used by the app's login screen
+    if (!originOk(origin, env)) return reply(403, "This website is not allowed to use this AI server.", h);
+    if (limited("v:" + (req.headers.get("cf-connecting-ip") || "unknown"))) return reply(429, "Too many attempts. Please wait a minute and try again.", { ...h, "retry-after": "30" });
+    const cs = codeStatus(req, env);
+    if (cs === "unset") return reply(503, "The owner has not set an access code yet.", h);
+    if (cs !== "ok") return reply(401, "That access code is not correct.", h);
+    return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
   }
   if (!url.pathname.endsWith("/chat")) return reply(404, "Not found.", h);
   if (req.method !== "POST") return reply(405, "Use POST.", h);
   if (!originOk(origin, env)) return reply(403, "This website is not allowed to use this AI server.", h);
+  { const cs = codeStatus(req, env);
+    if (cs === "unset") return reply(503, "The owner has not set an access code yet, so the AI is locked.", h);
+    if (cs !== "ok") { if (limited("v:" + (req.headers.get("cf-connecting-ip") || "unknown"))) return reply(429, "Too many attempts. Please wait a minute and try again.", { ...h, "retry-after": "30" }); return reply(401, "Please sign in with your access code to use the AI.", h); } }
   const p = provider(env);
   if (!p) return reply(503, "The AI is not switched on yet. The site owner needs to add an AI key to the Worker (see docs/AI_BACKEND_SETUP.md).", h);
   const ip = req.headers.get("cf-connecting-ip") || "unknown";

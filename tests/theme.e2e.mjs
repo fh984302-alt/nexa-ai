@@ -7,9 +7,10 @@ const srv = await serve(), base = `http://127.0.0.1:${srv.address().port}`, API 
 const SHOTS = process.env.SHOTS || ""; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const check = (n, c, e) => { if (c) { pass++; console.log("ok  ", n); } else { fail++; console.log("FAIL", n, e ? "-> " + e : ""); } };
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
-await ctx.addInitScript((api) => { try { localStorage.setItem("nexa.api", api); } catch {} }, API);
-await ctx.route(API + "/**", async (route) => { const u = new URL(route.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
+await ctx.addInitScript((api) => { try { localStorage.setItem("nexa.api", api); localStorage.setItem("nexa.code", "test-code-123"); } catch {} }, API);
+await ctx.route(API + "/**", async (route) => { const u = new URL(route.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-nexa-code" };
   if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
+  if (u.pathname === "/verify") return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: "{\"ok\":true}" });
   if (u.pathname === "/health") return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ ok: true, configured: true, provider: "gemini", model: "mock" }) });
   route.fulfill({ status: 200, headers: { ...h, "content-type": "text/plain" }, body: "# Answer\nA reply with **bold**, a [link](https://example.com) and `code`.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```js\nconst x = 1;\n```" }); });
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
@@ -67,13 +68,13 @@ await page.click('[data-a="theme"][data-t="dark"]'); await page.reload(); await 
 check("switcher: choice survives reload", await page.evaluate(() => document.documentElement.dataset.theme === "dark"));
 await page.click('[data-a="theme"][data-t="system"]').catch(async () => { await page.evaluate(() => { location.hash = "prefs"; }); await page.click('[data-a="theme"][data-t="system"]'); });
 check("switcher: system removes the forced theme", await page.evaluate(() => !document.documentElement.dataset.theme));
-const sysCtx = await b.newContext({ colorScheme: "dark", serviceWorkers: "block" }); const sp = await sysCtx.newPage(); await sp.goto(base + "/#home"); await sp.waitForTimeout(500);
+const sysCtx = await b.newContext({ colorScheme: "dark", serviceWorkers: "block" }); await sysCtx.addInitScript(() => localStorage.setItem("nexa.code", "test-code-123")); const sp = await sysCtx.newPage(); await sp.goto(base + "/#home"); await sp.waitForTimeout(500);
 check("system dark mode follows the device", await sp.evaluate(() => getComputedStyle(document.body).backgroundColor) === "rgb(11, 31, 51)");
 await sysCtx.close();
 // manifest + html
 const man = JSON.parse(fs.readFileSync("public/manifest.webmanifest", "utf8")); check("manifest uses blue brand colours", man.background_color === "#F2F8FD" && man.theme_color === "#102A43", JSON.stringify([man.background_color, man.theme_color]));
 // phone width
-for (const theme of ["light", "dark"]) { const mc = await b.newContext({ viewport: { width: 375, height: 740 }, colorScheme: theme, serviceWorkers: "block" }); await mc.addInitScript((api) => localStorage.setItem("nexa.api", api), API); const mp = await mc.newPage();
+for (const theme of ["light", "dark"]) { const mc = await b.newContext({ viewport: { width: 375, height: 740 }, colorScheme: theme, serviceWorkers: "block" }); await mc.addInitScript((api) => { localStorage.setItem("nexa.api", api); localStorage.setItem("nexa.code", "test-code-123"); }, API); const mp = await mc.newPage();
   let over = []; for (const v of views) { await mp.goto(base + "/#" + v); await mp.waitForTimeout(250); const w = await mp.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (w > 1) over.push(v + ":" + w); if (SHOTS && ["home", "chat"].includes(v)) await mp.screenshot({ path: `${SHOTS}/m-${theme}-${v}.png` }); }
   check(`phone ${theme}: no horizontal overflow on any view`, over.length === 0, over.join(",")); await mc.close(); }
 check("no page errors", errs.length === 0, errs.join(" | "));

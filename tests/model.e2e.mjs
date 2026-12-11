@@ -25,6 +25,7 @@ export async function pipeline(task, repo, opts) {
 }`;
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
 await ctx.route("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm", (r) => r.fulfill({ status: 200, headers: { "content-type": "text/javascript", "access-control-allow-origin": "*" }, body: STUB }));
+await ctx.addInitScript(() => { try { localStorage.setItem("nexa.code", "test-code-123"); } catch {} });
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 const box = () => page.locator("#laBox").innerText(), dl = () => page.evaluate(() => JSON.parse(localStorage.getItem("stub.dl") || "[]"));
 const cacheFiles = () => page.evaluate(async () => (await (await caches.open("transformers-cache")).keys()).map((r) => r.url.split("/main/")[1]));
