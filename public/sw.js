@@ -1,7 +1,7 @@
 /* Nexa AI service worker: supports both root hosting and GitHub project pages. */
 const BASE = new URL("./", self.location.href).pathname;
 // Only old Nexa app caches are removed on update. The AI model lives in "transformers-cache" and must survive updates.
-const V = "nexa-v24";
+const V = "nexa-v25";
 const SHELL = ["", "index.html", "style.css", "app.js", "js/icons.js", "js/md.js", "js/store.js", "js/offline.js", "js/visual.js", "js/cloud.js", "js/gate.js", "js/workspace.js", "config.js", "theme-boot.js", "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"].map((p) => BASE + p);
 const RUNTIME = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
 
