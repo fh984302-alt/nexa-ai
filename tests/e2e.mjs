@@ -126,7 +126,7 @@ const files = ["app.js", "index.html", "config.js", "js/cloud.js", "js/workspace
 
 // PWA: service worker, versioned cache, offline reload
 await page.reload(); await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForTimeout(800);
-const caches = await page.evaluate(() => caches.keys()); check("service worker cache is v21", caches.includes("nexa-v21"), caches.join());
+const caches = await page.evaluate(() => caches.keys()); check("service worker cache is v22", caches.includes("nexa-v22"), caches.join());
 const mf = await (await page.request.get(base + "/manifest.webmanifest")).json(); check("manifest is valid for install", mf.display === "standalone" && mf.icons.length >= 3);
 await ctx.setOffline(true); await page.reload(); await page.waitForSelector("#main"); check("app opens offline", (await $("#main").innerText()).length > 30); await nav("projects"); check("projects readable offline", (await $(".pcard").count()) === 1); await ctx.setOffline(false);
 

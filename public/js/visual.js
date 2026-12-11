@@ -62,7 +62,7 @@ export function parseNotes(text) {
 }
 function chunk(a, n) { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n).join(" ")); return o; }
 
-const COL = ["#8A5A34", "#6B7F5E", "#047857", "#B45309", "#A04A3A", "#9A6A3F", "#0F766E", "#B91C1C"];
+const COL = ["#1565AD", "#0E7C86", "#4F46E5", "#047857", "#B45309", "#7C3AED", "#0F766E", "#B91C1C"];
 
 // Draws the tree left to right as an SVG string that also works as a standalone .svg file.
 export function mindmapSVG(root) {
@@ -88,7 +88,7 @@ export function mindmapSVG(root) {
       draw(c, col);
     });
     const tt = `<title>${esc(n.label)}</title>`;
-    if (n.d === 0) nodes.push(`<g>${tt}<rect x="${x0}" y="${n.y}" width="${w}" height="${H}" rx="14" fill="#4A2C14"/><text x="${x0 + w / 2}" y="${n.y + 18.5}" text-anchor="middle" font-size="13" font-weight="700" font-family="Inter,Arial,sans-serif" fill="#fff" stroke="none">${esc(lab(n))}</text></g>`);
+    if (n.d === 0) nodes.push(`<g>${tt}<rect x="${x0}" y="${n.y}" width="${w}" height="${H}" rx="14" fill="#102A43"/><text x="${x0 + w / 2}" y="${n.y + 18.5}" text-anchor="middle" font-size="13" font-weight="700" font-family="Inter,Arial,sans-serif" fill="#fff" stroke="none">${esc(lab(n))}</text></g>`);
     else if (n.d === 1) nodes.push(`<g>${tt}<rect x="${x0}" y="${n.y}" width="${w}" height="${H}" rx="14" fill="${color}"/><text x="${x0 + 13}" y="${n.y + 18.5}" font-size="13" font-weight="600" font-family="Inter,Arial,sans-serif" fill="#fff" stroke="none">${esc(lab(n))}</text></g>`);
     else nodes.push(`<g>${tt}<rect x="${x0}" y="${n.y}" width="${w}" height="${H}" rx="14" fill="#FFFFFF" stroke="${color}" stroke-width="1.5"/><text x="${x0 + 13}" y="${n.y + 18.5}" font-size="12.5" font-family="Inter,Arial,sans-serif" fill="#1F2937" stroke="none">${esc(lab(n))}</text></g>`);
   })(root, COL[0]);

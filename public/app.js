@@ -131,7 +131,14 @@ let online = navigator.onLine, cfg = null, installEvt = null;
 const chat = () => S.chats.find((c) => c.id === cur);
 function log(t, title) { S.acts.unshift({ t, title: String(title).slice(0, 70), ts: Date.now() }); S.acts = S.acts.slice(0, 80); save(); }
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2600); }
-function theme() { const r = document.documentElement; S.theme === "system" ? r.removeAttribute("data-theme") : (r.dataset.theme = S.theme); }
+const THEME_BG = { light: "#F2F8FD", dark: "#0B1F33" };
+function theme(animate) {
+  const r = document.documentElement;
+  if (animate) { r.classList.add("tt"); clearTimeout(theme.t); theme.t = setTimeout(() => r.classList.remove("tt"), 450); }
+  S.theme === "system" ? r.removeAttribute("data-theme") : (r.dataset.theme = S.theme);
+  // The browser bar follows the theme. "system" falls back to the two media-aware tags in index.html.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { if (S.theme === "system") m.content = m.dataset.d || m.content; else m.content = THEME_BG[S.theme]; });
+}
 const isDark = () => S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme:dark)").matches);
 const initials = () => (S.name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("") || "N").toUpperCase();
 const OFFMSG = "Download the optional offline AI model once while connected. After it is cached, Nexa AI can run without internet.";
@@ -265,7 +272,7 @@ const V = {
     return `<h1>Profile and <span class="gt">settings</span></h1><p class="mut">${bdg("off")}</p>
     <div class="card" style="margin-top:16px"><div class="pf"><span class="av">${esc(initials())}</span><div><input type="text" id="nm" maxlength="40" placeholder="Your name" value="${esc(S.name)}" aria-label="Your name"><input type="text" id="rl" maxlength="40" placeholder="Role, for example Student" value="${esc(S.role)}" aria-label="Your role" style="margin-top:8px"></div></div></div>
     <h2>Answer style</h2><div class="tabs">${[["concise", "Concise"], ["balanced", "Balanced"], ["detailed", "Detailed"]].map(([k, l]) => `<button class="chip${S.style === k ? " on" : ""}" data-a="style" data-t="${k}">${l}</button>`).join("")}</div>
-    <h2>Theme</h2><div class="tabs">${["system", "dark", "light"].map((t) => `<button class="chip${S.theme === t ? " on" : ""}" data-a="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
+    <h2>Theme</h2><div class="tabs" role="group" aria-label="Theme">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([t, l]) => `<button class="chip${S.theme === t ? " on" : ""}" data-a="theme" data-t="${t}" aria-pressed="${S.theme === t}">${t === "light" ? ic("sun") : t === "dark" ? ic("moon") : ic("cpu")}${l}</button>`).join("")}</div><p class="note">Light and Dark both use the Nexa blue palette. System follows your device. Your choice is remembered.</p>
     <h2>Online AI</h2><div class="card" id="apiBox">${apiH()}</div>
     <h2>Offline AI backup (optional)</h2><div class="card" id="laBox">${laH()}</div>
     <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
@@ -411,7 +418,7 @@ function laH() {
 function playerH() {
   const d = VM.data; if (!d) return "";
   const sc = d.scenes[VM.idx], tot = d.scenes.reduce((a, s) => a + s.seconds, 0), done = d.scenes.slice(0, VM.idx).reduce((a, s) => a + s.seconds, 0) + VM.el;
-  return `<div class="stage" style="background:linear-gradient(135deg,hsl(${(VM.idx * 55 + 255) % 360} 62% 34%),hsl(${(VM.idx * 55 + 200) % 360} 70% 26%))"><div><small>Scene ${VM.idx + 1} of ${d.scenes.length} · ${esc(sc.camera)}</small><h3>${esc(sc.title)}</h3><p>${esc(sc.visual)}</p></div><div class="cap">${esc(sc.narration)}</div></div>
+  return `<div class="stage" style="background:linear-gradient(135deg,hsl(${212 + (VM.idx % 4) * 10} 66% 33%),hsl(${206 + (VM.idx % 4) * 10} 72% 24%))"><div><small>Scene ${VM.idx + 1} of ${d.scenes.length} · ${esc(sc.camera)}</small><h3>${esc(sc.title)}</h3><p>${esc(sc.visual)}</p></div><div class="cap">${esc(sc.narration)}</div></div>
   <div class="prog" aria-hidden="true"><i style="width:${Math.min(100, (done / tot) * 100).toFixed(1)}%"></i></div>
   <div class="bar" style="margin:0 0 4px"><button class="btn s" data-a="vplay">${ic(VM.play ? "pause" : "play")}${VM.play ? "Pause" : "Play animatic"}</button><span class="mut" style="align-self:center">${Math.floor(done)}s of ${tot}s</span></div>`;
 }
@@ -727,8 +734,8 @@ document.addEventListener("click", (e) => {
   else if (a === "clearchat") { if (!sureChat) { sureChat = true; render(); } else { if (busy && ctl) ctl.abort(); S.chats = S.chats.filter((c) => c.id !== cur); cur = null; sureChat = false; save(); render(); toast("Conversation cleared"); } }
   else if (a === "export") { const c = chat(); if (c) dl(`nexa-chat-${slug(c.title)}.md`, new Blob([`# ${c.title}\n\n` + c.msgs.map((m) => `**${m.role === "user" ? "You" : "Nexa AI"}:**\n\n${m.content}`).join("\n\n---\n\n")], { type: "text/markdown" })); }
   else if (a === "rename") { ren = d.id; render(); const i = $("#rn"); if (i) { i.focus(); i.select(); } }
-  else if (a === "flip") { S.theme = isDark() ? "light" : "dark"; theme(); save(); side(); }
-  else if (a === "theme") { S.theme = d.t; theme(); save(); render(); }
+  else if (a === "flip") { S.theme = isDark() ? "light" : "dark"; theme(true); save(); side(); }
+  else if (a === "theme") { S.theme = d.t; theme(true); save(); render(); }
   else if (a === "style") { S.style = d.t; save(); render(); }
   else if (a === "chip") send(d.t);
   else if (a === "send") { const i = $("#inp"); send(i.value); }
