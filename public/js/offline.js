@@ -23,24 +23,65 @@ export function basicSummary(text,n=3) {
     .sort((a,b)=>b.score-a.score).slice(0,n).sort((a,b)=>a.i-b.i).map(x=>x.s);
 }
 
-let transformersLib=null, engine=null, engineId="";
+let transformersLib=null, engine=null, engineId="", loading=null;
 export const hasWebGPU=()=>false;
+export const MODEL_REPO="onnx-community/SmolLM2-360M-Instruct-ONNX";
+export const MODEL_REV=1; // bump only when a new model version is genuinely required
+const CACHE_NAME="transformers-cache"; // Transformers.js stores downloaded model files in this browser cache
 async function loadTransformers(){ if(!transformersLib) transformersLib=await import(/* @vite-ignore */ TRANSFORMERS); return transformersLib; }
 export async function listModels(){
   return [{id:CPU_MODEL,label:"Nexa AI",vramMB:0,kind:"cpu",detail:"Compact instruction-tuned model. One-time download; CPU/WASM only."}];
 }
-export async function ensureEngine(id=CPU_MODEL,onProgress=()=>{}){
+
+// Combine the per-file events of Transformers.js into one overall progress figure (bytes).
+export function progressTracker(cb){
+  const files=new Map();
+  return (p)=>{
+    if(!p||!p.file) return;
+    const e=files.get(p.file)||{loaded:0,total:0,done:false};
+    if(Number.isFinite(p.loaded)) e.loaded=p.loaded;
+    if(Number.isFinite(p.total)&&p.total>0) e.total=p.total;
+    if(p.status==="done"){ e.done=true; if(e.total) e.loaded=e.total; }
+    files.set(p.file,e);
+    let loaded=0,total=0,done=0; for(const v of files.values()){ loaded+=v.loaded; total+=Math.max(v.total,v.loaded); if(v.done) done++; }
+    cb({loaded,total,files:files.size,done,progress:total>0?Math.min(1,loaded/total):0,file:p.file});
+  };
+}
+
+// The browser cache is the single source of truth for "is the model on this device?".
+export async function cacheStatus(){
+  if(typeof caches==="undefined") return {supported:false,present:false,bytes:0,files:0};
+  try{
+    const c=await caches.open(CACHE_NAME), keys=await c.keys();
+    const mine=keys.filter((r)=>r.url.includes(MODEL_REPO)), has=(re)=>mine.some((r)=>re.test(r.url));
+    const present=has(/\/config\.json/)&&has(/\/tokenizer\.json/)&&has(/\.onnx(\?|$)/);
+    let bytes=0;
+    if(present) for(const r of mine){ const res=await c.match(r); const n=res?Number(res.headers.get("content-length")):0; if(Number.isFinite(n)&&n>0) bytes+=n; }
+    return {supported:true,present,bytes,files:mine.length};
+  }catch{ return {supported:false,present:false,bytes:0,files:0}; }
+}
+
+// allowDownload:false = use files already on the device only. Used for every normal chat, so the
+// model is never fetched again by accident. allowDownload:true is used only by the Download button.
+export async function ensureEngine(id=CPU_MODEL,onProgress=()=>{},opts={}){
   if(id!==CPU_MODEL) throw new Error("Nexa AI supports one fixed local model.");
   if(engine&&engineId===CPU_MODEL) return engine;
-  engine=null; engineId="";
-  const L=await loadTransformers();
-  engine=await L.pipeline("text-generation","onnx-community/SmolLM2-360M-Instruct-ONNX",{
-    dtype:"q4",
-    device:"wasm",
-    progress_callback:(p)=>onProgress({progress:Number(p.progress)||0,text:p.file?("Downloading "+p.file):"Preparing Nexa AI…"})
-  });
-  engineId=CPU_MODEL; return engine;
+  if(loading) return loading;
+  const allowDownload=opts.allowDownload===true;
+  loading=(async()=>{
+    const L=await loadTransformers(), prev=L.env.allowRemoteModels;
+    if(!allowDownload) L.env.allowRemoteModels=false;
+    try{
+      engine=await L.pipeline("text-generation",MODEL_REPO,{dtype:"q4",device:"wasm",progress_callback:progressTracker(onProgress)});
+      engineId=CPU_MODEL; return engine;
+    }catch(e){ engine=null; engineId=""; throw e; }
+    finally{ L.env.allowRemoteModels=prev; loading=null; }
+  })();
+  return loading;
 }
+// Frees memory only. Downloaded files stay in the browser cache so a retry does not start over.
+export function releaseEngine(){ engine=null; engineId=""; loading=null; }
+export const engineLoaded=()=>Boolean(engine&&engineId===CPU_MODEL);
 export async function localChat(messages,onText,signal,system,maxTokens=700,temperature=0.7){
   if(!engine) throw new Error("The offline AI is not loaded.");
   if(signal&&signal.aborted) throw new DOMException("Stopped","AbortError");
@@ -57,7 +98,10 @@ export async function localChat(messages,onText,signal,system,maxTokens=700,temp
   const answer=String(item||"").trim();
   onText(answer); return answer;
 }
-export async function removeModel(id){
-  if(engineId===id){engine=null;engineId="";}
-  // Transformers.js model files are cached by the browser; clearing site data removes them.
+// Really deletes the downloaded files from the browser cache and frees the memory.
+export async function removeModel(){
+  engine=null; engineId=""; loading=null;
+  let n=0;
+  try{ if(typeof caches!=="undefined"){ const c=await caches.open(CACHE_NAME); for(const r of await c.keys()) if(r.url.includes(MODEL_REPO)&&await c.delete(r)) n++; } }catch{ /* ignore */ }
+  return n;
 }

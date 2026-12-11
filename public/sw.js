@@ -1,6 +1,7 @@
 /* Nexa AI service worker: supports both root hosting and GitHub project pages. */
 const BASE = new URL("./", self.location.href).pathname;
-const V = "nexa-v20";
+// Only old Nexa app caches are removed on update. The AI model lives in "transformers-cache" and must survive updates.
+const V = "nexa-v21";
 const SHELL = ["", "index.html", "style.css", "app.js", "js/icons.js", "js/md.js", "js/store.js", "js/offline.js", "js/visual.js", "js/cloud.js", "js/workspace.js", "config.js", "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"].map((p) => BASE + p);
 const RUNTIME = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
 
@@ -8,7 +9,7 @@ self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("nexa-") && k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", (e) => {
   const r = e.request;

@@ -44,3 +44,6 @@ export async function usage() {
 export async function keepSafe() {
   try { return navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; } catch { return false; }
 }
+export async function isPersisted() {
+  try { return navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false; } catch { return false; }
+}

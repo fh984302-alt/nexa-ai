@@ -2,7 +2,7 @@
 import { ic, logo, HERO_ILL, CHAT_ILL, EMPTY_ILL, IMG_ILL } from "./js/icons.js";
 import { esc, md, DOTS } from "./js/md.js";
 import * as db from "./js/store.js";
-import * as off from "./js/offline.js?v=16";
+import * as off from "./js/offline.js?v=17";
 import * as vis from "./js/visual.js";
 import * as cloud from "./js/cloud.js";
 import * as ws from "./js/workspace.js";
@@ -95,7 +95,7 @@ for (const k in STU) { OPT[k] = {}; STU[k].opts.forEach(([a, , c]) => (OPT[k][a]
 const PDF = { file: null, task: "Summarize", q: "", out: "", err: "" };
 const IM = { p: "", jobs: [], busy: false, note: "", stage: "", promptOut: "", promptErr: "" };
 const VM = { p: "", data: null, err: "", idx: 0, el: 0, play: false };
-const LA = { state: "idle", models: [], progress: 0, text: "", err: "" };
+const LA = { state: "idle", progress: 0, loaded: 0, total: 0, text: "", err: "", lost: false, cache: null, persisted: false, usage: null };
 let draft = "", libq = "", libf = "all", ren = null;
 const NV = { text: "", tab: "map", ai: { kind: "", out: "", err: "", busy: false } };
 const NVAI = { sum: ["Summarize", "Summarize these notes clearly: one-sentence overview, then 5 to 8 key points."], study: ["Study notes", "Rewrite these notes as well-structured study notes with headings, short bullets, definitions in bold and a short table if it helps."], rev: ["Revision questions", "Create 8 revision questions with short model answers from these notes. Then add a 5-line quick revision checklist."], pts: ["Important points", "Extract the most important points from these notes as a numbered list, most important first, each one line."] };
@@ -144,18 +144,26 @@ async function localStream(input, onText, status, sys = LOCALSYS, max = 160, tem
   busy = true; ctl = new AbortController(); syncBtn();
   let out = "", err = "";
   try {
-    await off.ensureEngine(S.localModel, (p) => status(`Loading on-device AI… ${Math.round(Math.min(1, Math.max(0, Number(p.progress) || 0)) * 100)}%`));
+    if (!off.engineLoaded()) status("Starting the on-device AI from this device (no download)…");
+    await off.ensureEngine(S.localModel, () => {}, { allowDownload: false });
     status("");
     out = await off.localChat(input, (t) => { out = t; onText(t); }, ctl.signal, sys, max, temp);
-  } catch (e) { if (!ctl.signal.aborted) err = (e && e.message) || "The on-device AI could not run on this device."; }
+  } catch (e) {
+    if (!ctl.signal.aborted) {
+      const st = await off.cacheStatus();
+      if (!st.present) { S.localReady = false; LA.lost = true; save(); err = "The offline AI files are no longer on this device (browser data may have been cleared). Open Settings to download it again."; }
+      else err = "The on-device AI could not start on this device. Close other tabs and try again, or use Repair in Settings. " + ((e && e.message) || "");
+    }
+  }
   busy = false; ctl = null;
   return { out, err };
 }
 const CL = { state: "none", note: "", provider: "", model: "" };
 async function cloudCheck() {
   CL.state = cloud.getApi() ? "checking" : "none"; CL.note = "";
-  if (CL.state === "none") return;
+  if (CL.state === "none") { warmLocal(); return; }
   try { Object.assign(CL, { provider: "", model: "" }, await cloud.health()); } catch { /* aborted */ }
+  warmLocal();
   if (["settings", "prefs", "chat", "home"].includes(view) && !busy) render();
 }
 const localOk = () => S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
@@ -374,12 +382,31 @@ function apiH() {
   ${CL.note ? `<p class="note">${esc(CL.note)}</p>` : ""}<p class="note">Free AI plans have daily limits. If the limit is reached, Nexa AI tells you and you can try again later. It is not unlimited.</p>`;
 }
 function setupCardH() { return `<div class="card" id="laBox" style="margin-bottom:12px">${laH()}</div>`; }
+const fmtMB = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1048576)) + " MB";
 function laH() {
-  const ready = S.localReady && S.localModel === DEFAULT_LOCAL_MODEL;
-  const intro = `<p class="mut" style="margin-top:0">Download the compact instruction model once while connected. It runs on CPU/WASM; first load can take a few minutes and answers are shorter than hosted AI. After download, it can run without internet.</p>`;
-  if (ready && LA.state !== "loading") return `${intro}<div class="warn ok">${ic("check")} On-device model downloaded and ready.</div><div class="bar"><button class="btn s" data-a="laRemove">Remove downloaded model</button></div><p class="note">Clearing browser site data may remove the downloaded model.</p>`;
-  if (LA.state === "loading") return `${intro}<div class="prog"><i style="width:${Math.round(LA.progress * 100)}%"></i></div><p class="note">${esc(LA.text || "Downloading the one Nexa AI model…")} Keep this tab open.</p>`;
-  return `${intro}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}<div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${LA.state === "listing" ? "Preparing…" : "Download on-device AI model"}</button></div><p class="note">This is a compact local model, not a ChatGPT replacement. It runs through CPU/WASM, not the graphics processor.</p>`;
+  const unsupported = typeof WebAssembly === "undefined" || (LA.cache && LA.cache.supported === false);
+  const freeB = LA.usage ? LA.usage.quota - LA.usage.used : 0;
+  const lowSpace = LA.usage && freeB > 0 && freeB < 600 * 1048576;
+  const info = S.localInfo || {};
+  const intro = `<p class="mut" style="margin-top:0">An optional small AI that lives on this device. Download it once and it is reused every time you open Nexa AI. It is used automatically when the online AI is unavailable or you are offline. Answers are shorter and simpler than the online AI.</p>`;
+  const limits = `<p class="note">Where it is stored: in this browser, on this device only. If you clear this site's data, uninstall the browser or use private mode, the model is removed and you will need to download it again. Some browsers (for example Safari on iPhone) may also clear site data of sites you have not opened for a while. Chats and notes you saved are not affected unless you clear all site data.</p>`;
+  if (LA.state === "loading") {
+    const pct = Math.round(LA.progress * 100), sizeTxt = LA.total ? `${fmtMB(LA.loaded)} of ${fmtMB(LA.total)}` : "Starting…";
+    const tail = LA.progress >= 0.999 ? "Almost done. Starting the model for the first time, this can take up to a minute." : esc(LA.text || "Downloading…");
+    return `${intro}<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div><p class="note"><b>${pct}%</b> · ${esc(sizeTxt)} · ${tail}<br>Keep this tab open. If it stops, tap Continue: files that already finished are kept and will not be downloaded again.</p>`;
+  }
+  if (LA.state === "checking" && !S.localReady) return `${intro}<p class="note">Checking this device…</p>`;
+  if (S.localReady && LA.state !== "error") {
+    const sz = (LA.cache && LA.cache.bytes) || info.bytes || 0, when = info.at ? new Date(info.at).toLocaleDateString() : "";
+    return `${intro}<div class="warn ok">${ic("check")} <b>Installed on this device.</b> No download needed${sz ? ` · ${fmtMB(sz)}` : ""}${when ? ` · installed ${esc(when)}` : ""}.</div>
+    <p class="note">${LA.persisted ? "Browser storage protection: on. The browser will not remove it automatically." : "Browser storage protection: not guaranteed. The browser may remove it when the device is low on space."}</p>
+    <div class="bar">${LA.persisted ? "" : `<button class="btn s" data-a="persist">Ask the browser to keep it</button>`}<button class="btn s" data-a="laRepair">Repair (download again)</button><button class="btn s" data-a="laRemove">Remove${sz ? " and free " + fmtMB(sz) : ""}</button></div>${limits}`;
+  }
+  if (unsupported) return `${intro}<div class="warn err">This browser cannot store the model (it needs WebAssembly and browser cache storage, in a secure https page). Try a recent Chrome, Edge or Firefox. The online AI and all other features still work.</div>`;
+  const resume = LA.err ? "Continue download" : "Download on-device AI model";
+  return `${intro}${LA.lost ? `<div class="warn">The downloaded model is no longer on this device, probably because browser data was cleared. It is not installed now.</div>` : ""}${LA.err ? `<div class="warn err">${esc(LA.err)}</div>` : ""}
+  <p class="note"><b>Before you download:</b> it is a large one-time download (a few hundred MB, the exact size is shown while it downloads). Use Wi-Fi.${LA.usage ? ` Free space on this device: about ${fmtMB(Math.max(0, freeB))}.` : ""}${lowSpace ? " That may not be enough. Free some space first." : ""}</p>
+  <div class="bar"><button class="btn" data-a="laSetup" data-net>${ic("cpu")}${resume}</button></div>${limits}`;
 }
 function playerH() {
   const d = VM.data; if (!d) return "";
@@ -621,28 +648,65 @@ function vtick() { const d = VM.data; if (!d || view !== "video") { vstop(); ret
 function vplay() { if (!VM.data) return; if (VM.play) vstop(); else { VM.play = true; clearInterval(vt); vt = setInterval(vtick, 100); } const p = $("#player"); if (p) p.innerHTML = playerH(); }
 
 /* ---------- Offline AI setup ---------- */
-function laRender() { const b = $("#laBox"); if (b) b.innerHTML = laH(); }
+function laRender() { const bx = $("#laBox"); if (bx) bx.innerHTML = laH(); }
+const laRefresh = () => { if (view === "prefs") laRender(); else if (["chat", "home"].includes(view) && !busy) render(); };
+const guardUnload = (e) => { e.preventDefault(); e.returnValue = ""; };
+// Reconcile what we think is installed with what is really in the browser cache.
+async function laCheck() {
+  if (LA.state === "loading") return;
+  LA.state = "checking"; laRefresh();
+  const st = await off.cacheStatus(); LA.cache = st;
+  LA.persisted = await db.isPersisted(); LA.usage = await db.usage();
+  if (LA.state !== "loading") {
+    if (st.present) {
+      S.localModel = DEFAULT_LOCAL_MODEL; S.localReady = true; LA.lost = false;
+      S.localInfo = { ...(S.localInfo || { at: Date.now() }), rev: (S.localInfo && S.localInfo.rev) || off.MODEL_REV, ...(st.bytes ? { bytes: st.bytes } : {}) };
+    } else {
+      if (S.localReady) LA.lost = true;
+      S.localReady = false; S.localModel = ""; S.localInfo = null;
+    }
+    LA.state = S.localReady ? "ready" : "idle"; save();
+  }
+  laRefresh(); warmLocal();
+}
+// Load the installed model into memory ahead of time, only when it will actually be used.
+function warmLocal() {
+  if (!localOk() || cloudOk() || CL.state === "checking" || off.engineLoaded()) return;
+  off.ensureEngine(S.localModel, () => {}, { allowDownload: false }).catch(() => {});
+}
 async function laSetup() {
+  if (LA.state === "loading") return;
   return laGet(DEFAULT_LOCAL_MODEL);
 }
 async function laGet(id) {
-  LA.state = "loading"; LA.progress = 0; LA.text = "Starting…"; LA.err = ""; laRender();
+  LA.state = "loading"; LA.progress = 0; LA.loaded = 0; LA.total = 0; LA.text = "Starting…"; LA.err = ""; LA.lost = false; laRefresh();
+  addEventListener("beforeunload", guardUnload);
+  db.keepSafe().then((ok) => { LA.persisted = ok; }).catch(() => {});
   try {
-    await off.ensureEngine(id, (p) => { LA.progress = p.progress; LA.text = p.text; laRender(); });
-    S.localModel = id; S.localReady = true; save(); LA.state = "ready"; toast("Offline AI is ready");
+    await off.ensureEngine(id, (p) => { LA.progress = Math.max(LA.progress, p.progress); LA.loaded = p.loaded; LA.total = p.total; LA.text = /tokenizer|config/.test(p.file) ? "Downloading helper files…" : /onnx/.test(p.file) ? "Downloading the AI model…" : "Downloading…"; laRender(); }, { allowDownload: true });
+    const st = await off.cacheStatus(); LA.cache = st;
+    if (!st.present) throw new Error("The files finished downloading but the browser did not keep them. Free some storage space and try again.");
+    S.localModel = id; S.localReady = true; S.localInfo = { at: Date.now(), rev: off.MODEL_REV, bytes: st.bytes || LA.total || 0 }; save(); LA.state = "ready";
+    LA.persisted = await db.isPersisted(); LA.usage = await db.usage();
+    toast("Offline AI is installed on this device");
   } catch (e) {
-    LA.state = "idle";
+    LA.state = "error";
     const raw = (e && e.message) || "Unknown error";
-    LA.err = /fetch|network|load failed/i.test(raw)
-      ? "Download/network error. Check Wi-Fi, disable data saver for this site, then retry. Details: " + raw
-      : /memory|alloc|gpu|webgpu/i.test(raw)
-        ? "The fixed local model could not reserve enough system memory. Close other tabs/apps and retry. Details: " + raw
-        : "The one local model could not start. Retry after refreshing. Details: " + raw;
+    LA.err = /quota|storage|space|full/i.test(raw) ? "Not enough free storage on this device. Free some space, then tap Continue."
+      : /fetch|network|load failed|failed to load|internet/i.test(raw) ? "The download was interrupted (network problem). Check your Wi-Fi, then tap Continue. Files that finished are kept."
+      : /memory|alloc|gpu|webgpu|wasm/i.test(raw) ? "The device could not start the model (not enough memory). Close other tabs and apps, then tap Continue."
+      : "The model could not be installed. Tap Continue to try again. Details: " + raw;
+    off.releaseEngine(); // free memory only; finished files stay in the cache for the next try
+    const st = await off.cacheStatus(); LA.cache = st; S.localReady = false; save();
   }
-  if (view === "prefs") laRender(); else render();
+  removeEventListener("beforeunload", guardUnload);
+  laRefresh();
 }
-async function laRemove() { await off.removeModel(S.localModel); S.localModel = ""; S.localReady = false; LA.state = "idle"; save(); if (view === "prefs") laRender(); else render(); toast("Offline AI removed"); }
-
+async function laRemove(again) {
+  const n = await off.removeModel(); S.localModel = ""; S.localReady = false; S.localInfo = null; LA.state = "idle"; LA.err = ""; LA.lost = false; LA.cache = await off.cacheStatus(); LA.usage = await db.usage(); save();
+  laRefresh(); if (again === true) return laGet(DEFAULT_LOCAL_MODEL);
+  toast(n ? "Offline AI removed and storage freed" : "Nothing was stored");
+}
 /* ---------- Small helpers ---------- */
 function copy(t) {
   const fb = () => { const a = document.createElement("textarea"); a.value = t; a.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand("copy"); } catch { /* ignore */ } a.remove(); toast(ok ? "Copied" : "Copy failed"); };
@@ -724,8 +788,9 @@ document.addEventListener("click", (e) => {
   else if (a === "laSetup") laSetup();
   else if (a === "laGet") laGet(d.id);
   else if (a === "laRemove") laRemove();
+  else if (a === "laRepair") laRemove(true);
   else if (a === "install") { if (installEvt) { installEvt.prompt(); installEvt = null; render(); } }
-  else if (a === "persist") db.keepSafe().then((ok) => toast(ok ? "Your data is protected from automatic clean-up." : "This browser decided not to guarantee it. Your data is still saved."));
+  else if (a === "persist") db.keepSafe().then((ok) => { LA.persisted = ok; laRefresh(); toast(ok ? "Your data is protected from automatic clean-up." : "This browser decided not to guarantee it. Your data is still saved."); });
   else if (a === "clear") {
     if (!sure) { sure = true; render(); return; }
     S = { ...S, name: "", role: "", style: "balanced", engine: "auto", chats: [], runs: 0, acts: [], projects: [], milestones: [], portfolio: {}, ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
@@ -778,4 +843,4 @@ document.addEventListener("drop", (e) => { if (drop() && drop().contains(e.targe
 
 /* ---------- Start ---------- */
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
-theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib(); ws.loadVault(); cloudCheck();
+theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online; render(true); loadLib(); ws.loadVault(); cloudCheck(); laCheck();

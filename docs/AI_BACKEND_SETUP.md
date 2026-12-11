@@ -51,3 +51,12 @@ names change over time, so check their pages. Nexa AI shows a clear message when
 | "The server is running but has no AI key" | Add the secret in step 3. |
 | "Could not reach the AI server" | Wrong address, or no internet. |
 | "The AI is busy" | A free limit was reached. Wait a minute, or try later. |
+
+
+## Optional offline model: how it is stored
+
+- Settings > Offline AI downloads a small model once. Files go into the browser cache ("transformers-cache"), on this device only.
+- On every later visit Nexa AI checks that cache. If the files are there it uses them and never downloads again. Chat never starts a download by itself; only the Download, Continue and Repair buttons do.
+- An interrupted download keeps the files that finished. "Continue download" fetches only the missing ones (a half-downloaded file starts again from its beginning).
+- Clearing site data, private mode or uninstalling the browser removes the model. Nexa AI then shows "not installed" and offers the download again. Some browsers (for example Safari) may clear data of sites not used for a while.
+- App updates never touch the model cache.
