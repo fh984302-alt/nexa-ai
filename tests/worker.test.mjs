@@ -62,4 +62,17 @@ assert.equal(geminiContents([{ role: "user", content: "a" }, { role: "user", con
 const ip = { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": "9.9.9.9" }; let last;
 for (let i = 0; i < 17; i++) last = await handle(new Request("https://w.example/chat", { method: "POST", headers: ip, body: JSON.stringify({ messages: M }) }), env, async () => gem("x"));
 assert.equal(last.status, 429);
+
+// model fallback: a 404 on one Gemini model name tries the next; a pinned GEMINI_MODEL never falls back
+{
+  const tried = [];
+  const e1 = { GEMINI_API_KEY: "K" };
+  let r2 = await handle(req({ messages: M }), e1, async (u) => { tried.push(decodeURIComponent(u.split("/models/")[1].split(":")[0])); return tried.length < 3 ? new Response("nf", { status: 404 }) : gem("ok"); });
+  assert.equal(r2.status, 200); assert.equal(await text(r2), "ok"); assert.equal(tried.length, 3); assert.notEqual(tried[0], tried[2]);
+  const first = []; await handle(req({ messages: M }), e1, async (u) => { first.push(decodeURIComponent(u.split("/models/")[1].split(":")[0])); return gem("ok"); });
+  assert.equal(first[0], tried[2], "remembers the model that worked");
+  const pinned = []; r2 = await handle(req({ messages: M }), { GEMINI_API_KEY: "K", GEMINI_MODEL: "my-model" }, async (u) => { pinned.push(u); return new Response("nf", { status: 404 }); });
+  assert.equal(pinned.length, 1); assert.equal(r2.status, 502 === r2.status ? 502 : r2.status); assert.ok((await text(r2)).includes("model name was not found"));
+}
+
 console.log("worker checks passed");

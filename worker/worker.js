@@ -37,10 +37,15 @@ function cors(origin, env) {
 }
 const reply = (status, error, headers = {}) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 
+// Google renames and retires models often. If GEMINI_MODEL is not set, the Worker tries these in order
+// and remembers the first one that works. Names come from ai.google.dev/gemini-api/docs/models.
+const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+let goodModel = "";
+
 export function provider(env) {
   const want = String(env.NEXA_PROVIDER || "").toLowerCase();
   if ((want === "groq" || !env.GEMINI_API_KEY) && env.GROQ_API_KEY) return { name: "groq", key: env.GROQ_API_KEY, model: env.GROQ_MODEL || "llama-3.3-70b-versatile" };
-  if (env.GEMINI_API_KEY) return { name: "gemini", key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || "gemini-2.5-flash" };
+  if (env.GEMINI_API_KEY) return { name: "gemini", key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || GEMINI_MODELS[0], fallbacks: env.GEMINI_MODEL ? [] : GEMINI_MODELS.slice(1) };
   return null;
 }
 
@@ -159,12 +164,21 @@ export async function handle(req, env = {}, upstream = fetch) {
   const bad = validate(body);
   if (bad) return reply(400, bad, h);
   const system = PERSONA + (body.system ? "\n\n" + body.system : "");
-  const { url: u, init } = upstreamRequest(p, body, system, clamp(body.maxTokens, 64, 4096, 1500), clamp(body.temperature, 0, 1, 0.6));
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
-  let up;
-  try { up = await upstream(u, { ...init, signal: ctl.signal }); }
-  catch { clearTimeout(timer); return reply(504, "The AI took too long to answer. Please try again.", h); }
-  clearTimeout(timer);
+  const max = clamp(body.maxTokens, 64, 4096, 1500), temp = clamp(body.temperature, 0, 1, 0.6);
+  let tries = [p.model, ...(p.fallbacks || [])];
+  if (p.name === "gemini" && goodModel && tries.includes(goodModel)) tries = [goodModel, ...tries.filter((m) => m !== goodModel)];
+  let up, used = p.model;
+  for (let i = 0; i < tries.length; i++) {
+    used = tries[i];
+    const { url: u, init } = upstreamRequest({ ...p, model: used }, body, system, max, temp);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+    try { up = await upstream(u, { ...init, signal: ctl.signal }); }
+    catch { clearTimeout(timer); return reply(504, "The AI took too long to answer. Please try again.", h); }
+    clearTimeout(timer);
+    if (up.status === 404 && i < tries.length - 1) { try { await up.text(); } catch { /* ignore */ } continue; }
+    break;
+  }
+  if (up.ok && p.name === "gemini") goodModel = used;
   if (!up.ok) { try { await up.text(); } catch { /* ignore */ } return reply(up.status === 429 ? 429 : up.status >= 500 ? 502 : up.status === 401 || up.status === 403 ? 503 : up.status, friendly(up.status, p.name), h); }
   return new Response(textStream(up, p), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", "x-nexa-provider": p.name, ...h } });
 }
