@@ -29,7 +29,12 @@ export async function health(signal) {
     return j.configured ? { state: "ready", provider: j.provider, model: j.model } : { state: "needskey", note: "The server is running, but it has no AI key yet." };
   } catch (e) {
     if (e && e.name === "AbortError") throw e;
-    return { state: "down", note: "Could not reach the AI server. Check the address and your internet." };
+    // Tell "no network" apart from "the browser blocked it" (website not allowed, or a security rule).
+    let reachable = false;
+    try { await fetch(api + "/health", { mode: "no-cors", cache: "no-store", signal }); reachable = true; } catch { /* really unreachable */ }
+    return { state: "down", note: reachable
+      ? "The AI server is online, but it did not allow this website. On the server, ALLOWED_ORIGINS must be exactly https://fh984302-alt.github.io (no slash at the end)."
+      : "Could not reach the AI server. Check the address and your internet." };
   }
 }
 

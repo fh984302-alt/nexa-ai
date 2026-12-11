@@ -29,7 +29,7 @@ assert.ok(app.includes("data-a=\"vshots\""), "Shot-list download action missing"
 assert.ok(app.includes("data-a=\"vmd\""), "Production plan export action missing");
 assert.ok(app.includes("data-a=\"vsrt\""), "Subtitle export action missing");
 assert.ok(app.includes("https://studio.youtube.com/"), "YouTube Studio link missing");
-assert.ok(worker.includes('const V = "nexa-v19"'), "Service worker cache version must be bumped");
+assert.ok(worker.includes('const V = "nexa-v20"'), "Service worker cache version must be bumped");
 assert.ok(config.includes("worker-src 'self' blob: https://cdn.jsdelivr.net;"), "PDF.js worker CDN must be allowed by CSP");
 
 console.log("Nexa AI on-device app checks passed.");
