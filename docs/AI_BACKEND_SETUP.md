@@ -71,3 +71,11 @@ Nexa AI opens only after someone enters an access code, and the AI server refuse
 
 Until `ACCESS_CODES` is set, the app and the AI stay locked (this is on purpose). The code is checked by the Worker. The login screen alone cannot protect the AI, because the app files themselves are public.
 Notes, Vault and other on-device features run in the visitor's own browser and cost nothing, but they are also behind the sign-in screen.
+
+## Google sign-in (Firebase)
+- Firebase project: `nexa-ai-ebedd`, Google provider enabled, `fh984302-alt.github.io` in Authorized domains.
+- In Cloudflare (Worker > Settings > Variables and Secrets) add `ALLOWED_EMAILS` = comma separated Google emails that may use the app, e.g. `you@gmail.com,friend@gmail.com`. Keep it as a Secret so the list is not public.
+- `ACCESS_CODES` is optional now: it stays as a backup sign-in for people without Google.
+- The Worker verifies the Firebase ID token (RS256 signature, project, issuer, expiry, verified email) and checks the email list. With neither variable set, the AI is locked.
+- To remove someone: delete their email from `ALLOWED_EMAILS` and deploy. They are locked out on their next visit or message.
+- Tests: `node tests/google.test.mjs` (worker, real signatures) and `node tests/google.e2e.mjs` (browser, stub Firebase library). Real Google sign-in was not tested by the author (the test machine cannot reach Google).

@@ -7,3 +7,5 @@ workers_dev = true
 # Workers & Pages > nexa-ai-api > Settings > Variables and Secrets > Add (type: Secret)
 [vars]
 ALLOWED_ORIGINS = "https://fh984302-alt.github.io"
+FIREBASE_PROJECT_ID = "nexa-ai-ebedd"
+# Secrets/variables to add in the Cloudflare dashboard: ALLOWED_EMAILS (comma separated Google emails) and/or ACCESS_CODES.

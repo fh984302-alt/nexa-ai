@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Nexa AI: on-device assistant, PDF analysis, storyboards and image prompts.",
   "scripts": {
-    "test": "node --check public/app.js && node tests/offline.test.mjs && node tests/visual.test.mjs && node tests/app.test.mjs && node tests/worker.test.mjs && node tests/workspace.test.mjs"
+    "test": "node --check public/app.js && node tests/offline.test.mjs && node tests/visual.test.mjs && node tests/app.test.mjs && node tests/worker.test.mjs && node tests/google.test.mjs && node tests/workspace.test.mjs"
   },
   "engines": {
     "node": ">=18"

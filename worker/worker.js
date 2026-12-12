@@ -33,7 +33,7 @@ function originOk(origin, env) {
 }
 function cors(origin, env) {
   return originOk(origin, env)
-    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code", "access-control-max-age": "86400" }
+    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code, authorization", "access-control-max-age": "86400" }
     : { vary: "Origin" };
 }
 const reply = (status, error, headers = {}) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
@@ -160,27 +160,77 @@ export function codeStatus(req, env) { // "unset" | "missing" | "bad" | "ok"
   let ok = false; for (const c of list) if (sameText(given, c)) ok = true;
   return ok ? "ok" : "bad";
 }
+// Google sign-in: the app sends a Firebase ID token. We verify its signature and claims here, then check the email list.
+const JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+let jwks = [], jwksExp = 0, jwksAt = 0;
+export function resetKeys() { jwks = []; jwksExp = 0; jwksAt = 0; }
+export const emailList = (env) => String(env.ALLOWED_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@"));
+function unb64(str) { let t = str.replace(/-/g, "+").replace(/_/g, "/"); while (t.length % 4) t += "="; const b = atob(t), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+async function getKeys(upstream, now, force) {
+  if (!force && jwks.length && now < jwksExp) return jwks;
+  if (force && now - jwksAt < 60000) return jwks; // do not let random tokens make us refetch all the time
+  const r = await upstream(JWK_URL); if (!r.ok) throw new Error("jwks");
+  const j = await r.json(), cc = /max-age=(\d+)/.exec(r.headers.get("cache-control") || "");
+  jwks = Array.isArray(j.keys) ? j.keys : []; jwksAt = now; jwksExp = now + (cc ? Number(cc[1]) : 3600) * 1000;
+  return jwks;
+}
+// -> { ok:true, email } | { ok:false } | { ok:false, down:true }
+export async function verifyGoogleToken(token, env, upstream = fetch, now = Date.now()) {
+  try {
+    const parts = String(token).split("."); if (parts.length !== 3) return { ok: false };
+    const dec = new TextDecoder(), head = JSON.parse(dec.decode(unb64(parts[0]))), pay = JSON.parse(dec.decode(unb64(parts[1])));
+    if (head.alg !== "RS256" || !head.kid) return { ok: false };
+    let jwk;
+    try { jwk = (await getKeys(upstream, now, false)).find((k) => k.kid === head.kid); if (!jwk) jwk = (await getKeys(upstream, now, true)).find((k) => k.kid === head.kid); }
+    catch { return { ok: false, down: true }; }
+    if (!jwk) return { ok: false };
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    if (!(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1])))) return { ok: false };
+    const pid = String(env.FIREBASE_PROJECT_ID || "nexa-ai-ebedd"), t = Math.floor(now / 1000);
+    if (pay.aud !== pid || pay.iss !== "https://securetoken.google.com/" + pid) return { ok: false };
+    if (!(pay.exp > t) || !(pay.iat <= t + 60) || !pay.sub) return { ok: false };
+    const email = String(pay.email || "").toLowerCase();
+    if (!email || pay.email_verified !== true) return { ok: false };
+    return { ok: true, email };
+  } catch { return { ok: false }; }
+}
+// "unset" | "missing" | "bad" | "forbidden" | "down" | "ok"  (Google token if sent, otherwise the access code)
+export async function authStatus(req, env, upstream, now) {
+  const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") || "");
+  if (m) {
+    const emails = emailList(env); if (!emails.length) return "unset";
+    const r = await verifyGoogleToken(m[1], env, upstream, now);
+    if (r.down) return "down";
+    if (!r.ok) return "bad";
+    return emails.includes(r.email) ? "ok" : "forbidden";
+  }
+  return codeStatus(req, env);
+}
+function authReply(cs, h, ip) { // null when allowed
+  if (cs === "ok") return null;
+  if (cs === "unset") return reply(503, "Sign-in is not set up yet. The owner needs to add ALLOWED_EMAILS or ACCESS_CODES in Cloudflare.", h);
+  if (cs === "down") return reply(502, "Could not check your Google sign-in right now. Please try again in a moment.", h);
+  if (limited("v:" + ip)) return reply(429, "Too many attempts. Please wait a minute and try again.", { ...h, "retry-after": "30" });
+  if (cs === "forbidden") return reply(403, "This Google account is not allowed to use Nexa AI.", h);
+  return reply(401, "Please sign in to use Nexa AI.", h);
+}
 export async function handle(req, env = {}, upstream = fetch) {
   const url = new URL(req.url), origin = req.headers.get("origin") || "", h = cors(origin, env);
   if (req.method === "OPTIONS") return new Response(null, { status: originOk(origin, env) ? 204 : 403, headers: h });
   if (url.pathname.endsWith("/health") && req.method === "GET") {
     const p = provider(env);
-    return new Response(JSON.stringify({ ok: true, configured: Boolean(p), provider: p ? p.name : null, model: p ? p.model : null, needsCode: true, codeSet: codeList(env).length > 0 }), { headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
+    return new Response(JSON.stringify({ ok: true, configured: Boolean(p), provider: p ? p.name : null, model: p ? p.model : null, needsCode: true, codeSet: codeList(env).length > 0, googleReady: emailList(env).length > 0 }), { headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
   }
   if (url.pathname.endsWith("/verify") && req.method === "POST") { // sign-in check used by the app's login screen
     if (!originOk(origin, env)) return reply(403, "This website is not allowed to use this AI server.", h);
-    if (limited("v:" + (req.headers.get("cf-connecting-ip") || "unknown"))) return reply(429, "Too many attempts. Please wait a minute and try again.", { ...h, "retry-after": "30" });
-    const cs = codeStatus(req, env);
-    if (cs === "unset") return reply(503, "The owner has not set an access code yet.", h);
-    if (cs !== "ok") return reply(401, "That access code is not correct.", h);
+    const ip0 = req.headers.get("cf-connecting-ip") || "unknown";
+    const bounce = authReply(await authStatus(req, env, upstream), h, ip0); if (bounce) return bounce;
     return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
   }
   if (!url.pathname.endsWith("/chat")) return reply(404, "Not found.", h);
   if (req.method !== "POST") return reply(405, "Use POST.", h);
   if (!originOk(origin, env)) return reply(403, "This website is not allowed to use this AI server.", h);
-  { const cs = codeStatus(req, env);
-    if (cs === "unset") return reply(503, "The owner has not set an access code yet, so the AI is locked.", h);
-    if (cs !== "ok") { if (limited("v:" + (req.headers.get("cf-connecting-ip") || "unknown"))) return reply(429, "Too many attempts. Please wait a minute and try again.", { ...h, "retry-after": "30" }); return reply(401, "Please sign in with your access code to use the AI.", h); } }
+  { const bounce = authReply(await authStatus(req, env, upstream), h, req.headers.get("cf-connecting-ip") || "unknown"); if (bounce) return bounce; }
   const p = provider(env);
   if (!p) return reply(503, "The AI is not switched on yet. The site owner needs to add an AI key to the Worker (see docs/AI_BACKEND_SETUP.md).", h);
   const ip = req.headers.get("cf-connecting-ip") || "unknown";

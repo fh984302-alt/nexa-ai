@@ -1,5 +1,5 @@
 // Client for the Nexa AI server (Cloudflare Worker). The AI key never reaches the browser.
-import { getCode } from "./gate.js";
+import { authHeaders } from "./gate.js";
 const KEY = "nexa.api";
 const MARK = "\n[[nexa-error]]";
 
@@ -45,7 +45,7 @@ export async function chat(messages, { onText = () => {}, signal, system, maxTok
   if (!api) throw new Error("The online AI server is not connected. Add its address in Settings.");
   let res;
   for (let attempt = 0; ; attempt++) {
-    try { res = await fetch(api + "/chat", { method: "POST", headers: { "content-type": "application/json", "x-nexa-code": getCode() }, body: JSON.stringify({ messages, system, maxTokens, temperature }), signal }); break; }
+    try { res = await fetch(api + "/chat", { method: "POST", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ messages, system, maxTokens, temperature }), signal }); break; }
     catch (e) {
       if (e && e.name === "AbortError") throw e;
       if (!navigator.onLine) throw new Error("You are offline. The online AI needs internet.");
@@ -55,7 +55,7 @@ export async function chat(messages, { onText = () => {}, signal, system, maxTok
       throw new Error(reach ? "The AI server is online but did not accept this request. Please try again in a moment." : "Could not reach the AI server. Check your internet (try Wi-Fi or mobile data) and try again.");
     }
   }
-  if (res.status === 401) { try { dispatchEvent(new Event("nexa-signout")); } catch { /* ignore */ } }
+  if (res.status === 401 || res.status === 403) { try { dispatchEvent(new CustomEvent("nexa-signout", { detail: { forbidden: res.status === 403 } })); } catch { /* ignore */ } }
   if (!res.ok) {
     let m = ""; try { m = (await res.json()).error || ""; } catch { /* ignore */ }
     throw new Error(m || "The AI server had a problem (" + res.status + "). Please try again.");
