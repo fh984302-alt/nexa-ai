@@ -45,8 +45,9 @@ assert.equal((await ver({ authorization: "Bearer " + noneTok })).status, 401, "a
 assert.equal((await ver({})).status, 401, "no credentials: refused");
 assert.equal((await ver({ "x-nexa-code": "backup-code-9" })).status, 200, "the access code still works as a backup");
 assert.equal((await chat({ "x-nexa-code": "wrong-code-0" })).status, 401);
-assert.equal((await ver({ authorization: "Bearer " + (await token()) }, { ...env, ALLOWED_EMAILS: "" })).status, 503, "Google sign-in with no email list: locked, not open");
-assert.equal((await ver({}, { GEMINI_API_KEY: "K" })).status, 503, "nothing configured: locked");
+assert.equal((await ver({ authorization: "Bearer " + (await token({ email: "anyone@gmail.com" })) }, { ...env, ALLOWED_EMAILS: "" })).status, 200, "no email list: any verified Google account may sign in");
+assert.equal((await ver({ authorization: "Bearer " + (await token({ email: "anyone@gmail.com", email_verified: false })) }, { ...env, ALLOWED_EMAILS: "" })).status, 401, "open mode still needs a verified, correctly signed Google token");
+assert.equal((await ver({}, { GEMINI_API_KEY: "K" })).status, 401, "no Google token and no code: locked");
 resetKeys(); jwkDown = true; r = await ver({ authorization: "Bearer " + (await token()) }); assert.equal(r.status, 502, "Google key server down gives a retry message, not a sign-out"); jwkDown = false;
 resetKeys(); jwkFetches = 0; for (let i = 0; i < 5; i++) await ver({ authorization: "Bearer " + (await token()) }); assert.equal(jwkFetches, 1, "Google keys are cached");
 const h = await (await handle(new Request("https://w.example/health", { headers: { origin: ORIGIN } }), env, up)).json();

@@ -198,13 +198,13 @@ export async function verifyGoogleToken(token, env, upstream = fetch, now = Date
 export async function authStatus(req, env, upstream, now) {
   const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") || "");
   if (m) {
-    const emails = emailList(env); if (!emails.length) return "unset";
+    const emails = emailList(env); // empty list = open to every verified Google account; a list = only those emails
     const r = await verifyGoogleToken(m[1], env, upstream, now);
     if (r.down) return "down";
     if (!r.ok) return "bad";
-    return emails.includes(r.email) ? "ok" : "forbidden";
+    return !emails.length || emails.includes(r.email) ? "ok" : "forbidden";
   }
-  return codeStatus(req, env);
+  return codeList(env).length ? codeStatus(req, env) : "missing"; // access codes only work if the owner still sets ACCESS_CODES (off by default)
 }
 function authReply(cs, h, ip) { // null when allowed
   if (cs === "ok") return null;

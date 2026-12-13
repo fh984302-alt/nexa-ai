@@ -861,14 +861,11 @@ function showGate(note) {
   let g = $("#gate");
   if (!g) {
     g = document.createElement("div"); g.id = "gate"; g.className = "gate"; g.setAttribute("role", "dialog"); g.setAttribute("aria-modal", "true"); g.setAttribute("aria-labelledby", "gt");
-    g.innerHTML = `<form class="gcard" id="gform" autocomplete="on">${logo("lgg")}<h1 id="gt">Sign in to Nexa AI</h1><p class="mut">Sign in with Google to open the app.</p>
+    g.innerHTML = `<div class="gcard" id="gform">${logo("lgg")}<h1 id="gt">Sign in to Nexa AI</h1><p class="mut">Sign in with Google to open the app.</p>
       <button type="button" class="btn gbtn" id="ggoogle"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-4.9 3.4-8.4z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3z"/><path fill="#EA4335" d="M12 5.4c1.7 0 3.2.6 4.4 1.7l3.3-3.3A11.5 11.5 0 0 0 1.8 6.8l3.8 3C6.5 7.4 9 5.4 12 5.4z"/></svg><span>Continue with Google</span></button>
-      <div class="gor"><span>or use an access code</span></div>
-      <label for="gcode">Access code</label><div class="grow"><input type="password" id="gcode" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your access code" required><button type="button" class="btn s" id="gshow" aria-label="Show or hide the code">Show</button></div>
-      <div id="gnote" class="warn err" role="alert" hidden></div><button class="btn" id="ggo" type="submit">Sign in</button>
-      <p class="note">Only accounts the owner has approved can open Nexa AI. Your sign-in is saved on this device only.</p></form>`;
+      <div id="gnote" class="warn err" role="alert" hidden></div>
+      <p class="note">Any Google account can sign in. Your sign-in is saved on this device only. Your chats and files stay on this device.</p></div>`;
     document.body.appendChild(g);
-    $("#gshow").addEventListener("click", () => { const i = $("#gcode"); i.type = i.type === "password" ? "text" : "password"; $("#gshow").textContent = i.type === "password" ? "Show" : "Hide"; });
     $("#ggoogle").addEventListener("click", async () => {
       const bt = $("#ggoogle"), lbl = bt.querySelector("span"); bt.disabled = true; lbl.textContent = "Opening Google…"; gateNote("");
       try {
@@ -878,14 +875,6 @@ function showGate(note) {
         else { await gauth.signOut(); gate.setGoogle(""); gateNote(r.state === "forbidden" ? "The Google account " + email + " is not allowed to use Nexa AI. Try another account, or ask the owner to add yours." : r.note); }
       } catch (e) { gateNote(gauth.explain(e)); }
       bt.disabled = false; lbl.textContent = "Continue with Google";
-    });
-    $("#gform").addEventListener("submit", async (e) => {
-      e.preventDefault(); const code = $("#gcode").value.trim(); if (!code) return;
-      const go = $("#ggo"); go.disabled = true; go.textContent = "Checking…"; gateNote("");
-      const r = await gate.verify(cloud.getApi(), code);
-      go.disabled = false; go.textContent = "Sign in";
-      if (r.state === "ok") { gate.setGoogle(""); gate.setCode(code); g.hidden = true; document.body.classList.remove("gated"); $("#gcode").value = ""; startApp(); toast("Signed in"); }
-      else gateNote(r.note);
     });
   }
   g.hidden = false; document.body.classList.add("gated"); gateNote(note || ""); setTimeout(() => { const i = $("#ggoogle"); if (i) i.focus(); }, 50);

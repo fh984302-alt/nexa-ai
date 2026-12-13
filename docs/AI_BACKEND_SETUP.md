@@ -79,3 +79,8 @@ Notes, Vault and other on-device features run in the visitor's own browser and c
 - The Worker verifies the Firebase ID token (RS256 signature, project, issuer, expiry, verified email) and checks the email list. With neither variable set, the AI is locked.
 - To remove someone: delete their email from `ALLOWED_EMAILS` and deploy. They are locked out on their next visit or message.
 - Tests: `node tests/google.test.mjs` (worker, real signatures) and `node tests/google.e2e.mjs` (browser, stub Firebase library). Real Google sign-in was not tested by the author (the test machine cannot reach Google).
+
+### Update: open to every Google account
+- Sign-in is now Google only (the access code box was removed from the app).
+- If `ALLOWED_EMAILS` is NOT set, any verified Google account can sign in and use the AI. If you set it, only those emails can. Delete the variable to open the app to everyone again.
+- Free Gemini quota is shared by all users, so heavy use can show "The AI is busy".

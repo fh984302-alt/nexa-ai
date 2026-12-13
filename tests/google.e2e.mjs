@@ -38,7 +38,7 @@ const note = (p) => p.locator("#gnote").innerText();
 
 let p = await newPage(); await p.goto(base + "/#home"); await p.waitForSelector("#gate");
 check("sign-in screen has a Continue with Google button", (await p.locator("#ggoogle").innerText()).includes("Continue with Google"));
-check("the access code form is still there as a backup", await p.locator("#gcode").count() === 1);
+check("there is no access code box any more", await p.locator("#gcode").count() === 0);
 check("no overflow on a phone-width sign-in screen", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 check("locked: no AI call before sign-in", S.calls.chat === 0 && await gateUp(p));
 // not allowed account
@@ -85,6 +85,5 @@ check("if Google cannot load, a returning user stays in", !(await gateUp(p))); a
 // first sign-in with Firebase unreachable
 p = await newPage({ blockFirebase: true }); await p.goto(base + "/#home"); await p.waitForSelector("#ggoogle"); await p.click("#ggoogle"); await p.waitForSelector("#gnote:not([hidden])");
 check("Firebase not loading gives a clear message", (await note(p)).includes("Could not load Google sign-in"));
-await p.fill("#gcode", "backup-code-9"); await p.click("#ggo"); await p.waitForSelector(".hero", { timeout: 8000 });
-check("access code backup still opens the app", !(await gateUp(p)) && await p.evaluate(() => localStorage.getItem("nexa.code") === "backup-code-9" && !localStorage.getItem("nexa.auth"))); await p.ctx.close();
+await p.ctx.close();
 console.log(`\n${pass} passed, ${fail} failed`); await b.close(); srv.close(); process.exit(fail ? 1 : 0);
