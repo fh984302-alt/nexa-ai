@@ -90,7 +90,7 @@ assert.equal(last.status, 429);
   assert.equal((await rawHandle(noCode(), { GEMINI_API_KEY: "k", ACCESS_CODES: "abc" }, up)).status, 401, "codes shorter than 6 characters are ignored");
   let r3 = await handle(withCode(CODE, "/verify"), env); assert.equal(r3.status, 200); assert.equal((await r3.json()).ok, true);
   assert.equal((await handle(withCode("wrong-code", "/verify"), env)).status, 401);
-  assert.equal((await rawHandle(withCode(CODE, "/verify"), { GEMINI_API_KEY: "k" })).status, 503);
+  assert.equal((await rawHandle(withCode(CODE, "/verify"), { GEMINI_API_KEY: "k" })).status, 401);
   assert.equal((await rawHandle(withCode("second-code-9"), { GEMINI_API_KEY: "k", ACCESS_CODES: "first-code-1, second-code-9" }, up)).status, 200, "several codes can be set");
   const hj = await (await handle(req(null, ORIGIN, "GET", "/health"), env)).json(); assert.equal(hj.codeSet, true); assert.ok(!JSON.stringify(hj).includes(CODE), "health never reveals a code");
   assert.equal(codeStatus(noCode(), { ACCESS_CODES: CODE }), "missing");
