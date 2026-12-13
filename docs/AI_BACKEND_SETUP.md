@@ -88,3 +88,8 @@ Notes, Vault and other on-device features run in the visitor's own browser and c
 ### Guest access
 - The sign-in screen has "Continue as guest". Guests are allowed by default and share the same per-IP rate limit.
 - To require Google again, add a Cloudflare variable `GUEST_ACCESS` = `off` and deploy.
+
+### Final state: welcome screen, no accounts
+- The app opens with a single "Open Nexa AI" button. The Google button and access code box were removed from the screen.
+- The Worker still accepts guests by default (`GUEST_ACCESS` unset). Set `GUEST_ACCESS` = `off` in Cloudflare and deploy to close the app.
+- Google token checking stays in the Worker code but is not used by the screen.

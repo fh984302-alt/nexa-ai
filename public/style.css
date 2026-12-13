@@ -245,3 +245,4 @@ body.gated #side,body.gated .top,body.gated #main{visibility:hidden}
 .gcard .gbtn{background:#fff;color:#1f1f1f;border:1px solid var(--line);gap:10px;font-weight:600}.gcard .gbtn:hover{background:#f4f8fc}
 .gcard .gbtn[disabled]{opacity:.7}
 .gor{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px;margin:2px 0}.gor:before,.gor:after{content:"";flex:1;height:1px;background:var(--line)}
+[hidden]{display:none!important}

@@ -130,6 +130,10 @@ async function loadLib() {
 
 let view = (location.hash || "#home").slice(1), cur = S.chats.some((c) => c.id === S.cur) ? S.cur : null, busy = false, ctl = null, q = "", sure = false, sureChat = false, vt = null;
 let online = navigator.onLine, cfg = null, installEvt = null;
+const standalone = () => (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const installHelp = () => isIOS() ? "On iPhone or iPad: open this page in Safari, tap the Share button, then tap Add to Home Screen." : "In Chrome: tap the three dots menu, then tap Install app (or Add to Home screen). On a computer, use the install icon at the right end of the address bar.";
+async function doInstall() { if (!installEvt) { toast(installHelp()); return; } const e = installEvt; installEvt = null; try { e.prompt(); await e.userChoice; } catch { /* ignore */ } render(); const gb = document.querySelector("#ginstall"); if (gb) gb.hidden = true; }
 const chat = () => S.chats.find((c) => c.id === cur);
 function log(t, title) { S.acts.unshift({ t, title: String(title).slice(0, 70), ts: Date.now() }); S.acts = S.acts.slice(0, 80); save(); }
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2600); }
@@ -210,6 +214,7 @@ function side() {
   
   <div class="sp"></div>
   <button class="nav" data-a="flip">${ic(isDark() ? "sun" : "moon")}${isDark() ? "Light theme" : "Dark theme"}</button>
+  ${standalone() ? "" : `<button class="nav" data-a="install">${ic("dl")}Install app</button>`}
   <button class="me" data-a="nav" data-v="prefs" aria-label="Open profile"><span class="av">${esc(initials())}</span><div><b>${esc(S.name || "Guest")}</b><span>${esc(S.role || "Nexa member")}</span></div></button>`;
   $("#mb").innerHTML = ic("menu"); $("#toplogo").innerHTML = logo("lgt") + "Nexa AI";
 }
@@ -277,10 +282,10 @@ const V = {
     <h2>Theme</h2><div class="tabs" role="group" aria-label="Theme">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([t, l]) => `<button class="chip${S.theme === t ? " on" : ""}" data-a="theme" data-t="${t}" aria-pressed="${S.theme === t}">${t === "light" ? ic("sun") : t === "dark" ? ic("moon") : ic("cpu")}${l}</button>`).join("")}</div><p class="note">Light and Dark both use the Nexa blue palette. System follows your device. Your choice is remembered.</p>
     <h2>Online AI</h2><div class="card" id="apiBox">${apiH()}</div>
     <h2>Offline AI backup (optional)</h2><div class="card" id="laBox">${laH()}</div>
-    <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
+    <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${standalone() ? "" : `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>`}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">${standalone() ? "Nexa AI is installed on this device." : installEvt ? "Install adds Nexa AI to your home screen or desktop and lets it open without internet." : esc(installHelp())}</p></div>
     <h2>Backup and restore</h2>${ws.backupCard()}
     <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
-    <h2>Access</h2><div class="card"><p class="mut" style="margin-top:0">${gate.mode() === "google" ? "You are signed in with Google as <b>" + esc(gate.email()) + "</b> on this device." : gate.mode() === "guest" ? "You are using Nexa AI as a guest on this device. Sign out and choose Continue with Google to sign in." : "You are signed in with an access code on this device."} Signing out only locks the app here. Your chats, notes and files stay on this device.</p><div class="bar"><button class="btn s" data-a="signout">Sign out</button></div></div>
+    <h2>Access</h2><div class="card"><p class="mut" style="margin-top:0">${gate.mode() === "google" ? "You are signed in with Google as <b>" + esc(gate.email()) + "</b> on this device." : gate.mode() === "guest" ? "You are using Nexa AI on this device. Signing out only locks the app here." : "You are signed in with an access code on this device."} Signing out only locks the app here. Your chats, notes and files stay on this device.</p><div class="bar"><button class="btn s" data-a="signout">Sign out</button></div></div>
     <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. AI prompts are processed by the optional on-device model. Nexa AI does not send prompts to a cloud AI provider.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
   },
 };
@@ -449,7 +454,8 @@ function setNet() {
   if (!busy && !IM.busy) render(); else side();
 }
 addEventListener("online", () => { setNet(); cloudCheck(); }); addEventListener("offline", setNet);
-addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (view === "prefs") render(); });
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (view === "prefs") render(); const gb = document.querySelector("#ginstall"); if (gb && !standalone()) gb.hidden = false; });
+addEventListener("appinstalled", () => { installEvt = null; render(); const gb = document.querySelector("#ginstall"); if (gb) gb.hidden = true; toast("Nexa AI is installed"); });
 
 /* ---------- Chat ---------- */
 function paint(a) { const e = document.querySelector("#msgs .m:last-child .b"); if (e) { e.innerHTML = a.error ? `<span class="err">${esc(a.error)}</span>` : md(a.content) || (a.status ? `<span class="mut">${esc(a.status)}</span>` : DOTS); const s = $("#msgs"); s.scrollTop = s.scrollHeight; } }
@@ -799,8 +805,8 @@ document.addEventListener("click", (e) => {
   else if (a === "laGet") laGet(d.id);
   else if (a === "laRemove") laRemove();
   else if (a === "laRepair") laRemove(true);
-  else if (a === "signout") { gate.setCode(""); gate.setGoogle(""); gauth.signOut().finally(() => location.reload()); }
-  else if (a === "install") { if (installEvt) { installEvt.prompt(); installEvt = null; render(); } }
+  else if (a === "signout") { const g = gate.mode() === "google"; gate.setCode(""); gate.setGoogle(""); (g ? gauth.signOut() : Promise.resolve()).finally(() => location.reload()); }
+  else if (a === "install") doInstall();
   else if (a === "persist") db.keepSafe().then((ok) => { LA.persisted = ok; laRefresh(); toast(ok ? "Your data is protected from automatic clean-up." : "This browser decided not to guarantee it. Your data is still saved."); });
   else if (a === "clear") {
     if (!sure) { sure = true; render(); return; }
@@ -861,34 +867,25 @@ function showGate(note) {
   let g = $("#gate");
   if (!g) {
     g = document.createElement("div"); g.id = "gate"; g.className = "gate"; g.setAttribute("role", "dialog"); g.setAttribute("aria-modal", "true"); g.setAttribute("aria-labelledby", "gt");
-    g.innerHTML = `<div class="gcard" id="gform">${logo("lgg")}<h1 id="gt">Sign in to Nexa AI</h1><p class="mut">Sign in with Google to open the app.</p>
-      <button type="button" class="btn gbtn" id="ggoogle"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-4.9 3.4-8.4z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3z"/><path fill="#EA4335" d="M12 5.4c1.7 0 3.2.6 4.4 1.7l3.3-3.3A11.5 11.5 0 0 0 1.8 6.8l3.8 3C6.5 7.4 9 5.4 12 5.4z"/></svg><span>Continue with Google</span></button>
+    g.innerHTML = `<div class="gcard" id="gform">${logo("lgg")}<h1 id="gt">Welcome to Nexa AI</h1><p class="mut">Your intelligence, beyond limits. No account needed.</p>
       <div id="gnote" class="warn err" role="alert" hidden></div>
-      <button type="button" class="btn s" id="gguest">Continue as guest</button>
-      <p class="note">Sign in with any Google account, or continue as a guest. Your sign-in is saved on this device only. Your chats and files stay on this device.</p></div>`;
+      <button type="button" class="btn" id="gguest">Open Nexa AI</button>
+      ${standalone() ? "" : `<button type="button" class="btn s" id="ginstall" ${installEvt ? "" : "hidden"}>Install app</button><p class="note" id="ghelp">${esc(installHelp())}</p>`}
+      <p class="note">Your chats, notes and files stay on this device.</p></div>`;
     document.body.appendChild(g);
+    const gi = $("#ginstall"); if (gi) gi.addEventListener("click", doInstall);
     $("#gguest").addEventListener("click", async () => {
-      const bt = $("#gguest"); bt.disabled = true; bt.textContent = "Checking…"; gateNote("");
+      const bt = $("#gguest"); bt.disabled = true; bt.textContent = "Opening…"; gateNote("");
       const r = await gate.verify(cloud.getApi(), { "x-nexa-guest": "1" });
-      if (r.state === "ok") { gate.setCode(""); gate.setGuest(); g.hidden = true; document.body.classList.remove("gated"); startApp(); toast("Welcome! You are using Nexa AI as a guest."); }
-      else gateNote(r.state === "bad" ? "Guest access is switched off. Please sign in with Google." : r.note);
-      bt.disabled = false; bt.textContent = "Continue as guest";
-    });
-    $("#ggoogle").addEventListener("click", async () => {
-      const bt = $("#ggoogle"), lbl = bt.querySelector("span"); bt.disabled = true; lbl.textContent = "Opening Google…"; gateNote("");
-      try {
-        const { email, token } = await gauth.signIn(); lbl.textContent = "Checking…";
-        const r = await gate.verify(cloud.getApi(), { authorization: "Bearer " + token });
-        if (r.state === "ok") { gate.setCode(""); gate.setGoogle(email); g.hidden = true; document.body.classList.remove("gated"); startApp(); toast("Signed in as " + email); }
-        else { await gauth.signOut(); gate.setGoogle(""); gateNote(r.state === "forbidden" ? "The Google account " + email + " is not allowed to use Nexa AI. Try another account, or ask the owner to add yours." : r.note); }
-      } catch (e) { gateNote(gauth.explain(e)); }
-      bt.disabled = false; lbl.textContent = "Continue with Google";
+      if (r.state === "ok") { gate.setCode(""); gate.setGuest(); g.hidden = true; document.body.classList.remove("gated"); startApp(); toast("Welcome to Nexa AI"); }
+      else gateNote(r.state === "bad" ? "The app is closed right now. Please try again later." : r.note);
+      bt.disabled = false; bt.textContent = "Open Nexa AI";
     });
   }
-  g.hidden = false; document.body.classList.add("gated"); gateNote(note || ""); setTimeout(() => { const i = $("#ggoogle"); if (i) i.focus(); }, 50);
+  g.hidden = false; document.body.classList.add("gated"); gateNote(note || ""); setTimeout(() => { const i = $("#gguest"); if (i) i.focus(); }, 50);
 }
 function gateNote(t) { const n = $("#gnote"); if (n) { n.textContent = t || ""; n.hidden = !t; } }
-function lockOut(note) { gate.setCode(""); gate.setGoogle(""); gauth.signOut(); showGate(note); }
+function lockOut(note) { const g = gate.mode() === "google"; gate.setCode(""); gate.setGoogle(""); if (g) gauth.signOut(); showGate(note); }
 addEventListener("nexa-signout", (e) => lockOut(e.detail && e.detail.forbidden ? "This Google account is not allowed to use Nexa AI. Sign in with another account." : "Please sign in again."));
 theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden = online;
 if (gate.hasLogin()) {
