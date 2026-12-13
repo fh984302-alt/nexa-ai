@@ -2,13 +2,15 @@
 import * as auth from "./auth.js";
 const KEY = "nexa.code", MK = "nexa.auth", EK = "nexa.email";
 const ls = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set: (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage blocked */ } } };
-export const mode = () => (ls.get(MK) === "google" && ls.get(EK) ? "google" : "code");
+export const mode = () => (ls.get(MK) === "guest" ? "guest" : ls.get(MK) === "google" && ls.get(EK) ? "google" : "code");
+export const setGuest = () => { ls.set(MK, "guest"); ls.set(EK, ""); };
 export const email = () => ls.get(EK);
 export const setGoogle = (e) => { ls.set(MK, e ? "google" : ""); ls.set(EK, e || ""); };
-export const hasLogin = () => mode() === "google" || !!getCode();
+export const hasLogin = () => mode() !== "code" || !!getCode();
 // Headers that prove who is asking. {} when nothing usable (not signed in, or Firebase not loadable).
 export async function authHeaders() {
   if (mode() === "google") { try { const t = await auth.token(); return t ? { authorization: "Bearer " + t } : {}; } catch { return {}; } }
+  if (mode() === "guest") return { "x-nexa-guest": "1" };
   const c = getCode(); return c ? { "x-nexa-code": c } : {};
 }
 export const getCode = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };

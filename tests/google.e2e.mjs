@@ -17,14 +17,14 @@ async function newPage({ blockFirebase = false } = {}) {
   await ctx.addInitScript((api) => { try { localStorage.setItem("nexa.api", api); } catch {} }, API);
   await ctx.route("https://www.gstatic.com/firebasejs/**", (r) => blockFirebase ? r.abort("failed") : r.fulfill({ status: 200, headers: { "content-type": "text/javascript", "access-control-allow-origin": "*" }, body: r.request().url().includes("firebase-auth") ? AUTH : APP }));
   await ctx.route(API + "/**", async (route) => {
-    const u = new URL(route.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-nexa-code, authorization" }, j = { ...h, "content-type": "application/json" };
+    const u = new URL(route.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-nexa-code, authorization, x-nexa-guest" }, j = { ...h, "content-type": "application/json" };
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
     if (u.pathname === "/health") return route.fulfill({ status: 200, headers: j, body: JSON.stringify({ ok: true, configured: true, provider: "gemini", model: "mock", needsCode: true, googleReady: true }) });
     const hd = route.request().headers(), auth = hd["authorization"] || "", code = hd["x-nexa-code"] || "";
     if (auth) S.auths.push(auth);
     let st = 401, msg = "Please sign in to use Nexa AI.";
     if (auth.startsWith("Bearer tok-")) { const em = auth.slice(11); if (em === S.allowed) st = 200; else { st = 403; msg = "This Google account is not allowed to use Nexa AI."; } }
-    else if (code === "backup-code-9") st = 200;
+    else if (code === "backup-code-9" || hd["x-nexa-guest"] === "1") st = 200;
     if (S.verifyStatus && u.pathname === "/verify") { st = S.verifyStatus; msg = "This Google account is not allowed to use Nexa AI."; }
     if (u.pathname === "/verify") return st === 200 ? route.fulfill({ status: 200, headers: j, body: '{"ok":true}' }) : route.fulfill({ status: st, headers: j, body: JSON.stringify({ error: msg }) });
     S.calls.chat++;
@@ -48,7 +48,7 @@ check("an account that is not on the list is refused with a clear message", (awa
 check("refused account: nothing stored, Google session closed", await p.evaluate(() => !localStorage.getItem("nexa.auth") && !localStorage.getItem("nexa.email") && !localStorage.getItem("fb_email") && window.__signedOut >= 1));
 // popup closed
 await p.evaluate(() => { window.__fail = "auth/popup-closed-by-user"; }); await p.click("#ggoogle"); await p.waitForFunction(() => document.querySelector("#gnote") && !document.querySelector("#gnote").hidden && document.querySelector("#ggoogle").disabled === false);
-check("closing the Google window gives a friendly message", (await note(p)).includes("closed before it finished"));
+check("closing the Google window gives a friendly message and points to guest", (await note(p)).includes("closed before it finished") && (await note(p)).includes("guest"));
 await p.evaluate(() => { window.__fail = "auth/popup-blocked"; }); await p.click("#ggoogle"); await p.waitForTimeout(300);
 check("blocked pop-up explains what to do", (await note(p)).toLowerCase().includes("pop-up"));
 await p.evaluate(() => { window.__fail = "auth/unauthorized-domain"; }); await p.click("#ggoogle"); await p.waitForTimeout(300);
@@ -86,4 +86,15 @@ check("if Google cannot load, a returning user stays in", !(await gateUp(p))); a
 p = await newPage({ blockFirebase: true }); await p.goto(base + "/#home"); await p.waitForSelector("#ggoogle"); await p.click("#ggoogle"); await p.waitForSelector("#gnote:not([hidden])");
 check("Firebase not loading gives a clear message", (await note(p)).includes("Could not load Google sign-in"));
 await p.ctx.close();
+// guest
+let gp = await newPage(); await gp.goto(base + "/#home"); await gp.waitForSelector("#gguest");
+check("guest button is on the sign-in screen", (await gp.locator("#gguest").innerText()).includes("Continue as guest"));
+await gp.click("#gguest"); await gp.waitForSelector(".hero", { timeout: 8000 });
+check("guest opens the app", !(await gateUp(gp)) && await gp.evaluate(() => localStorage.getItem("nexa.auth") === "guest"));
+await gp.evaluate(() => { location.hash = "chat"; }); await gp.waitForSelector("#inp"); await gp.waitForTimeout(400);
+await gp.fill("#inp", "hi"); await gp.press("#inp", "Enter"); await gp.waitForFunction(() => document.querySelector("#msgs").innerText.includes("Google-signed reply."), null, { timeout: 8000 });
+check("guest chat works", true);
+await gp.reload(); await gp.waitForTimeout(600); check("guest stays in on the next visit", !(await gateUp(gp)));
+await gp.evaluate(() => { location.hash = "prefs"; }); await gp.waitForSelector('[data-a="signout"]'); check("settings says guest", (await gp.locator("#main").innerText()).includes("as a guest"));
+await gp.click('[data-a="signout"]'); await gp.waitForSelector("#gate:not([hidden])"); check("guest can sign out", await gateUp(gp)); await gp.ctx.close();
 console.log(`\n${pass} passed, ${fail} failed`); await b.close(); srv.close(); process.exit(fail ? 1 : 0);

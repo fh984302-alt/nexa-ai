@@ -33,7 +33,7 @@ function originOk(origin, env) {
 }
 function cors(origin, env) {
   return originOk(origin, env)
-    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code, authorization", "access-control-max-age": "86400" }
+    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code, authorization, x-nexa-guest", "access-control-max-age": "86400" }
     : { vary: "Origin" };
 }
 const reply = (status, error, headers = {}) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
@@ -204,6 +204,7 @@ export async function authStatus(req, env, upstream, now) {
     if (!r.ok) return "bad";
     return !emails.length || emails.includes(r.email) ? "ok" : "forbidden";
   }
+  if (req.headers.get("x-nexa-guest") === "1") return String(env.GUEST_ACCESS || "on").toLowerCase() === "off" ? "missing" : "ok"; // guests share the same per-IP rate limit; set GUEST_ACCESS=off in Cloudflare to require Google
   return codeList(env).length ? codeStatus(req, env) : "missing"; // access codes only work if the owner still sets ACCESS_CODES (off by default)
 }
 function authReply(cs, h, ip) { // null when allowed

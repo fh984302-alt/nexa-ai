@@ -280,7 +280,7 @@ const V = {
     <h2>App and storage</h2><div class="card"><div id="stor" class="mut">Checking storage…</div><div class="bar">${installEvt ? `<button class="btn" data-a="install">${ic("dl")}Install Nexa AI</button>` : ""}<button class="btn s" data-a="persist">Keep my data safe</button></div><p class="note">Install adds Nexa AI to your home screen or desktop and lets it open without internet.</p></div>
     <h2>Backup and restore</h2>${ws.backupCard()}
     <h2>Your usage</h2><div class="grid"><div class="card stat"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div></div>
-    <h2>Access</h2><div class="card"><p class="mut" style="margin-top:0">${gate.mode() === "google" ? "You are signed in with Google as <b>" + esc(gate.email()) + "</b> on this device." : "You are signed in with an access code on this device."} Signing out only locks the app here. Your chats, notes and files stay on this device.</p><div class="bar"><button class="btn s" data-a="signout">Sign out</button></div></div>
+    <h2>Access</h2><div class="card"><p class="mut" style="margin-top:0">${gate.mode() === "google" ? "You are signed in with Google as <b>" + esc(gate.email()) + "</b> on this device." : gate.mode() === "guest" ? "You are using Nexa AI as a guest on this device. Sign out and choose Continue with Google to sign in." : "You are signed in with an access code on this device."} Signing out only locks the app here. Your chats, notes and files stay on this device.</p><div class="bar"><button class="btn s" data-a="signout">Sign out</button></div></div>
     <h2>Data</h2><p class="mut">Chats, saved files and settings are stored in this browser. AI prompts are processed by the optional on-device model. Nexa AI does not send prompts to a cloud AI provider.</p><button class="btn ${sure ? "d" : "s"}" data-a="clear">${sure ? "Tap again to delete everything" : "Delete all my data"}</button>`;
   },
 };
@@ -864,8 +864,16 @@ function showGate(note) {
     g.innerHTML = `<div class="gcard" id="gform">${logo("lgg")}<h1 id="gt">Sign in to Nexa AI</h1><p class="mut">Sign in with Google to open the app.</p>
       <button type="button" class="btn gbtn" id="ggoogle"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-4.9 3.4-8.4z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3z"/><path fill="#EA4335" d="M12 5.4c1.7 0 3.2.6 4.4 1.7l3.3-3.3A11.5 11.5 0 0 0 1.8 6.8l3.8 3C6.5 7.4 9 5.4 12 5.4z"/></svg><span>Continue with Google</span></button>
       <div id="gnote" class="warn err" role="alert" hidden></div>
-      <p class="note">Any Google account can sign in. Your sign-in is saved on this device only. Your chats and files stay on this device.</p></div>`;
+      <button type="button" class="btn s" id="gguest">Continue as guest</button>
+      <p class="note">Sign in with any Google account, or continue as a guest. Your sign-in is saved on this device only. Your chats and files stay on this device.</p></div>`;
     document.body.appendChild(g);
+    $("#gguest").addEventListener("click", async () => {
+      const bt = $("#gguest"); bt.disabled = true; bt.textContent = "Checking…"; gateNote("");
+      const r = await gate.verify(cloud.getApi(), { "x-nexa-guest": "1" });
+      if (r.state === "ok") { gate.setCode(""); gate.setGuest(); g.hidden = true; document.body.classList.remove("gated"); startApp(); toast("Welcome! You are using Nexa AI as a guest."); }
+      else gateNote(r.state === "bad" ? "Guest access is switched off. Please sign in with Google." : r.note);
+      bt.disabled = false; bt.textContent = "Continue as guest";
+    });
     $("#ggoogle").addEventListener("click", async () => {
       const bt = $("#ggoogle"), lbl = bt.querySelector("span"); bt.disabled = true; lbl.textContent = "Opening Google…"; gateNote("");
       try {
@@ -886,7 +894,7 @@ theme(); document.body.classList.toggle("offline", !online); $("#netbar").hidden
 if (gate.hasLogin()) {
   startApp(); // returning user: open right away, then re-check the sign-in quietly
   (async () => {
-    let h; if (gate.mode() === "google") { try { const t = await gauth.token(); if (!t) return lockOut("Please sign in again."); h = { authorization: "Bearer " + t }; } catch { return; } } else h = { "x-nexa-code": gate.getCode() };
+    let h; if (gate.mode() === "guest") h = { "x-nexa-guest": "1" }; else if (gate.mode() === "google") { try { const t = await gauth.token(); if (!t) return lockOut("Please sign in again."); h = { authorization: "Bearer " + t }; } catch { return; } } else h = { "x-nexa-code": gate.getCode() };
     const r = await gate.verify(cloud.getApi(), h);
     if (r.state === "bad") lockOut("Your sign-in is not accepted any more. Please sign in again.");
     else if (r.state === "forbidden") lockOut("This Google account is not allowed to use Nexa AI. Sign in with another account.");

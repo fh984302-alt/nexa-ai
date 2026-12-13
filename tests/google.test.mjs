@@ -54,4 +54,8 @@ const h = await (await handle(new Request("https://w.example/health", { headers:
 assert.equal(h.googleReady, true); assert.ok(!JSON.stringify(h).includes("gmail"), "health never lists the allowed emails");
 const pre = await handle(new Request("https://w.example/chat", { method: "OPTIONS", headers: { origin: ORIGIN } }), env, up);
 assert.ok(pre.headers.get("access-control-allow-headers").includes("authorization"), "CORS allows the authorization header");
+assert.equal((await ver({ "x-nexa-guest": "1" })).status, 200, "guest access is on by default");
+assert.equal((await chat({ "x-nexa-guest": "1" })).status, 200, "guests get an AI answer");
+assert.equal((await ver({ "x-nexa-guest": "1" }, { ...env, GUEST_ACCESS: "off" })).status, 401, "GUEST_ACCESS=off closes guest access");
+assert.equal((await ver({ "x-nexa-guest": "yes" })).status, 401, "only the exact guest marker counts");
 console.log("google sign-in worker checks passed");

@@ -84,3 +84,7 @@ Notes, Vault and other on-device features run in the visitor's own browser and c
 - Sign-in is now Google only (the access code box was removed from the app).
 - If `ALLOWED_EMAILS` is NOT set, any verified Google account can sign in and use the AI. If you set it, only those emails can. Delete the variable to open the app to everyone again.
 - Free Gemini quota is shared by all users, so heavy use can show "The AI is busy".
+
+### Guest access
+- The sign-in screen has "Continue as guest". Guests are allowed by default and share the same per-IP rate limit.
+- To require Google again, add a Cloudflare variable `GUEST_ACCESS` = `off` and deploy.

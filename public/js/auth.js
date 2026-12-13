@@ -11,7 +11,7 @@ async function load() {
 // Friendly text for the errors people really hit.
 export function explain(e) {
   const c = (e && e.code) || "";
-  if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") return "Google sign-in was closed before it finished. Please try again.";
+  if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") return "Google sign-in was closed before it finished. Try again, or tap Continue as guest below.";
   if (c === "auth/popup-blocked") return "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.";
   if (c === "auth/unauthorized-domain") return "This website address is not authorised in Firebase yet. The owner must add it under Authentication > Settings > Authorized domains.";
   if (c === "auth/network-request-failed") return "Could not reach Google. Check your internet and try again.";
