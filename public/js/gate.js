@@ -30,6 +30,8 @@ export async function verify(api, credentials, signal) {
     return { state: "down", note: "The server answered with an error (" + res.status + "). Please try again." };
   } catch (e) {
     if (e && e.name === "AbortError") throw e;
-    return { state: "down", note: navigator.onLine ? "Could not reach the server. Check your internet and try again." : "You are offline. Connect to the internet to sign in the first time." };
+    if (!navigator.onLine) return { state: "down", note: "You are offline. Connect to the internet and try again." };
+    let reach = false; try { await fetch(api + "/health", { mode: "no-cors", cache: "no-store", signal }); reach = true; } catch (e2) { if (e2 && e2.name === "AbortError") throw e2; }
+    return { state: "down", note: reach ? "The AI server is online, but this browser blocked the request. Open the link in the normal Chrome app (not inside another app), turn off any VPN, ad blocker or private DNS, then try again." : "Could not reach the AI server from this network. Try Wi-Fi instead of mobile data (or the other way round), then try again." };
   }
 }
