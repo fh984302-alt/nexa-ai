@@ -69,13 +69,24 @@ export async function ensureEngine(id=CPU_MODEL,onProgress=()=>{},opts={}){
   if(loading) return loading;
   const allowDownload=opts.allowDownload===true;
   loading=(async()=>{
-    const L=await loadTransformers(), prev=L.env.allowRemoteModels;
-    if(!allowDownload) L.env.allowRemoteModels=false;
+    // Normal chat may only use files already on the device. The library cannot be told "cache only"
+    // in a browser (turning remote models off also leaves local models off, which is an invalid
+    // config), so we check the cache first and block network requests to the model host meanwhile.
+    if(!allowDownload){
+      const st=await cacheStatus();
+      if(!st.present) throw new Error("The offline AI is not downloaded on this device yet.");
+    }
+    const L=await loadTransformers(), realFetch=globalThis.fetch;
+    if(!allowDownload) globalThis.fetch=(input,init)=>{
+      const url=String((input&&input.url)||input);
+      if(url.includes("huggingface.co")) return Promise.reject(new TypeError("Offline AI download is blocked outside the Download button."));
+      return realFetch.call(globalThis,input,init);
+    };
     try{
       engine=await L.pipeline("text-generation",MODEL_REPO,{dtype:"q4",device:"wasm",progress_callback:progressTracker(onProgress)});
       engineId=CPU_MODEL; return engine;
     }catch(e){ engine=null; engineId=""; throw e; }
-    finally{ L.env.allowRemoteModels=prev; loading=null; }
+    finally{ globalThis.fetch=realFetch; loading=null; }
   })();
   return loading;
 }

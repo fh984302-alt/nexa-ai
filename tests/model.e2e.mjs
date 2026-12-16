@@ -7,7 +7,7 @@ const { serve } = await import("./serve.mjs");
 const srv = await serve(), base = `http://127.0.0.1:${srv.address().port}`;
 let pass = 0, fail = 0; const check = (n, c, e) => { if (c) { pass++; console.log("ok  ", n); } else { fail++; console.log("FAIL", n, e ? "-> " + e : ""); } };
 const STUB = `
-export const env = { allowRemoteModels: true };
+export const env = { allowRemoteModels: true, allowLocalModels: false };
 const FILES = [["config.json", 10], ["tokenizer.json", 20], ["onnx/model_q4.onnx", 1000]];
 const log = (f) => { const a = JSON.parse(localStorage.getItem("stub.dl") || "[]"); a.push(f); localStorage.setItem("stub.dl", JSON.stringify(a)); };
 export async function pipeline(task, repo, opts) {
@@ -15,6 +15,7 @@ export async function pipeline(task, repo, opts) {
   for (const [f, size] of FILES) {
     const url = "https://huggingface.co/" + repo + "/resolve/main/" + f;
     if (await c.match(url)) { opts.progress_callback({ status: "done", file: f, loaded: size, total: size }); continue; }
+    if (!env.allowRemoteModels && !env.allowLocalModels) throw new Error("Invalid configuration detected: both local and remote models are disabled.");
     if (!env.allowRemoteModels) throw new Error("Could not locate file: " + url);
     if (localStorage.getItem("stub.fail") && f.endsWith(".onnx")) throw new Error("Failed to fetch");
     for (let i = 1; i <= 4; i++) { opts.progress_callback({ status: "progress", file: f, loaded: size * i / 4, total: size }); await new Promise((r) => setTimeout(r, 120)); }
