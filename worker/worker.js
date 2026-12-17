@@ -40,7 +40,7 @@ const reply = (status, error, headers = {}) => new Response(JSON.stringify({ err
 
 // Google renames and retires models often. If GEMINI_MODEL is not set, the Worker tries these in order
 // and remembers the first one that works. Names come from ai.google.dev/gemini-api/docs/models.
-const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
 let goodModel = "";
 
 export function provider(env) {
