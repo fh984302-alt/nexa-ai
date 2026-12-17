@@ -113,4 +113,15 @@ assert.equal(last.status, 429);
   assert.equal(pinned.length, 1); assert.equal(rp.status, 429);
 }
 
+// a long answer that hits the model's length limit says so instead of stopping silently
+{
+  const cutSse = (finish) => sse([`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Half an answer" }] }, finishReason: finish }] })}\r\n\r\n`]);
+  const r = await handle(req({ messages: M }), { GEMINI_API_KEY: "K" }, async () => cutSse("MAX_TOKENS"));
+  const out = await text(r); assert.ok(out.startsWith("Half an answer") && /length limit/.test(out) && /continue/.test(out), out);
+  const r2 = await handle(req({ messages: M }), { GEMINI_API_KEY: "K" }, async () => cutSse("STOP"));
+  assert.equal(await text(r2), "Half an answer", "a normal finish adds nothing");
+  let sentMax = 0; await handle(req({ messages: M, maxTokens: 8000 }), { GEMINI_API_KEY: "K" }, async (u, init) => { sentMax = JSON.parse(init.body).generationConfig.maxOutputTokens; return gem("ok"); });
+  assert.equal(sentMax, 8000, "chat may ask for long answers");
+}
+
 console.log("worker checks passed");

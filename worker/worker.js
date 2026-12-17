@@ -110,7 +110,7 @@ function textStream(up, p) {
   return new ReadableStream({
     async start(c) {
       const rd = up.body.getReader();
-      let buf = "", sent = false, blocked = "";
+      let buf = "", sent = false, blocked = "", cut = false;
       const take = (line) => {
         if (!line.startsWith("data:")) return;
         const d = line.slice(5).trim();
@@ -122,8 +122,10 @@ function textStream(up, p) {
           if (cand && cand.content && cand.content.parts) t = cand.content.parts.map((x) => x.text || "").join("");
           if (j.promptFeedback && j.promptFeedback.blockReason) blocked = "The AI could not answer that request.";
           if (cand && cand.finishReason === "SAFETY") blocked = "The AI stopped because the answer was blocked by its safety rules.";
+          if (cand && cand.finishReason === "MAX_TOKENS") cut = true;
         } else {
           t = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || "";
+          if (j.choices && j.choices[0] && j.choices[0].finish_reason === "length") cut = true;
         }
         if (t) { sent = true; c.enqueue(enc.encode(t)); }
       };
@@ -136,8 +138,9 @@ function textStream(up, p) {
           while ((i = buf.indexOf("\n")) >= 0) { take(buf.slice(0, i).replace(/\r$/, "")); buf = buf.slice(i + 1); }
         }
         if (buf) take(buf.replace(/\r$/, ""));
-        if (!sent) c.enqueue(enc.encode(MARK + (blocked || "The AI sent an empty answer. Please try again.")));
+        if (!sent) c.enqueue(enc.encode(MARK + (blocked || (cut ? "The AI reached its length limit before it could write an answer. Please try a shorter question." : "The AI sent an empty answer. Please try again."))));
         else if (blocked) c.enqueue(enc.encode(MARK + blocked));
+        else if (cut) c.enqueue(enc.encode("\n\n_The answer reached its length limit. Type \"continue\" to get the rest._"));
       } catch {
         c.enqueue(enc.encode(MARK + "The connection to the AI was interrupted. Please try again."));
       }
@@ -241,7 +244,7 @@ export async function handle(req, env = {}, upstream = fetch) {
   const bad = validate(body);
   if (bad) return reply(400, bad, h);
   const system = PERSONA + (body.system ? "\n\n" + body.system : "");
-  const max = clamp(body.maxTokens, 64, 4096, 1500), temp = clamp(body.temperature, 0, 1, 0.6);
+  const max = clamp(body.maxTokens, 64, 8192, 2048), temp = clamp(body.temperature, 0, 1, 0.6);
   let tries = [p.model, ...(p.fallbacks || [])];
   if (p.name === "gemini" && goodModel && tries.includes(goodModel)) tries = [goodModel, ...tries.filter((m) => m !== goodModel)];
   let up, used = p.model;

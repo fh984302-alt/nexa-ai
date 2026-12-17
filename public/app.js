@@ -194,7 +194,7 @@ async function cloudStream(messages, onText, sys, max, temp) {
 // One router for chat and every tool: online AI first, the optional on-device model as the backup.
 async function assistantRequest(messages, onText = () => {}, status = () => {}, sys = TOOLSYS, max = 1400, temp = 0.3, mode = "tool") {
   if (cloudOk()) {
-    const r = await cloudStream(messages, onText, sys, mode === "chat" ? 2048 : Math.max(max, 1400), mode === "chat" ? 0.6 : temp);
+    const r = await cloudStream(messages, onText, sys, mode === "chat" ? 8000 : Math.max(max, 4000), mode === "chat" ? 0.6 : temp);
     if (r.out || !localOk() || ctl) return { ...r, via: "cloud" };
     if (!r.err || !/reach|offline|trouble|too long/i.test(r.err)) return { ...r, via: "cloud" };
   }
