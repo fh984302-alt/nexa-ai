@@ -100,4 +100,17 @@ assert.equal(last.status, 429);
   const pre = await handle(new Request("https://w.example/chat", { method: "OPTIONS", headers: { origin: ORIGIN } }), env); assert.ok((pre.headers.get("access-control-allow-headers") || "").includes("x-nexa-code"));
 }
 
+// a used-up quota (429) on one model tries the next model; the model that answered is reported in a header
+{
+  const tried = [];
+  const r = await handle(req({ messages: M }), { GEMINI_API_KEY: "K" }, async (u) => { tried.push(decodeURIComponent(u.split("/models/")[1].split(":")[0])); return tried.length < 2 ? new Response("quota", { status: 429 }) : gem("ok"); });
+  assert.equal(r.status, 200); assert.equal(await text(r), "ok"); assert.equal(tried.length, 2);
+  assert.equal(r.headers.get("x-nexa-model"), tried[1]);
+  assert.ok((r.headers.get("access-control-expose-headers") || "").includes("x-nexa-model"));
+  const allBusy = await handle(req({ messages: M }), { GEMINI_API_KEY: "K" }, async () => new Response("quota", { status: 429 }));
+  assert.equal(allBusy.status, 429, "every model busy still reports the friendly limit message");
+  const pinned = []; const rp = await handle(req({ messages: M }), { GEMINI_API_KEY: "K", GEMINI_MODEL: "my-model" }, async (u) => { pinned.push(u); return new Response("quota", { status: 429 }); });
+  assert.equal(pinned.length, 1); assert.equal(rp.status, 429);
+}
+
 console.log("worker checks passed");

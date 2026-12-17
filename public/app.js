@@ -186,7 +186,7 @@ const cloudOk = () => CL.state === "ready" && online;
 async function cloudStream(messages, onText, sys, max, temp) {
   busy = true; ctl = new AbortController(); syncBtn();
   let out = "", err = "";
-  try { out = await cloud.chat(messages.slice(-30), { onText: (t) => { out = t; onText(t); }, signal: ctl.signal, system: sys, maxTokens: max, temperature: temp }); }
+  try { out = await cloud.chat(messages.slice(-30), { onText: (t) => { out = t; onText(t); }, signal: ctl.signal, system: sys, maxTokens: max, temperature: temp }); if (cloud.usedModel && cloud.usedModel !== CL.model) { CL.model = cloud.usedModel; } }
   catch (e) { if (e && e.partial) out = e.partial; if (!ctl.signal.aborted) err = (e && e.message) || "The online AI could not answer."; }
   busy = false; ctl = null;
   return { out, err };

@@ -33,14 +33,14 @@ function originOk(origin, env) {
 }
 function cors(origin, env) {
   return originOk(origin, env)
-    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code, authorization, x-nexa-guest", "access-control-max-age": "86400" }
+    ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type, x-nexa-code, authorization, x-nexa-guest", "access-control-expose-headers": "x-nexa-model", "access-control-max-age": "86400" }
     : { vary: "Origin" };
 }
 const reply = (status, error, headers = {}) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 
 // Google renames and retires models often. If GEMINI_MODEL is not set, the Worker tries these in order
 // and remembers the first one that works. Names come from ai.google.dev/gemini-api/docs/models.
-const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
 let goodModel = "";
 
 export function provider(env) {
@@ -252,12 +252,13 @@ export async function handle(req, env = {}, upstream = fetch) {
     try { up = await upstream(u, { ...init, signal: ctl.signal }); }
     catch { clearTimeout(timer); return reply(504, "The AI took too long to answer. Please try again.", h); }
     clearTimeout(timer);
-    if (up.status === 404 && i < tries.length - 1) { try { await up.text(); } catch { /* ignore */ } continue; }
+    // 404 = this model name is gone; 429 = this model's free quota is used up. Each model has its own quota, so try the next.
+    if ((up.status === 404 || up.status === 429) && i < tries.length - 1) { try { await up.text(); } catch { /* ignore */ } continue; }
     break;
   }
   if (up.ok && p.name === "gemini") goodModel = used;
   if (!up.ok) { try { await up.text(); } catch { /* ignore */ } return reply(up.status === 429 ? 429 : up.status >= 500 ? 502 : up.status === 401 || up.status === 403 ? 503 : up.status, friendly(up.status, p.name), h); }
-  return new Response(textStream(up, p), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", "x-nexa-provider": p.name, ...h } });
+  return new Response(textStream(up, p), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", "x-nexa-provider": p.name, "x-nexa-model": used, ...h } });
 }
 
 export default { fetch: (req, env) => handle(req, env) };

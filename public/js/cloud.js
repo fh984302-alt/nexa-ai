@@ -40,6 +40,7 @@ export async function health(signal) {
 }
 
 // Streams an answer. Calls onText with the whole text so far. Throws Error with a friendly message.
+export let usedModel = "";
 export async function chat(messages, { onText = () => {}, signal, system, maxTokens, temperature } = {}) {
   const api = getApi();
   if (!api) throw new Error("The online AI server is not connected. Add its address in Settings.");
@@ -60,6 +61,7 @@ export async function chat(messages, { onText = () => {}, signal, system, maxTok
     let m = ""; try { m = (await res.json()).error || ""; } catch { /* ignore */ }
     throw new Error(m || "The AI server had a problem (" + res.status + "). Please try again.");
   }
+  usedModel = res.headers.get("x-nexa-model") || usedModel;
   const rd = res.body.getReader(), dec = new TextDecoder();
   let out = "";
   for (;;) {
