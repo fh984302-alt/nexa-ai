@@ -182,8 +182,8 @@ const b64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.
 const unb64 = (data, type) => { const bin = atob(data), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type }); };
 async function pack(store) { const out = []; for (const it of await X.db.all(store)) { const { blob, ...rest } = it; out.push({ ...rest, _type: blob ? blob.type : "", _data: blob ? await b64(blob) : "" }); } return out; }
 export async function buildBackup() {
-  const { chats, projects, milestones, portfolio, name, role, style, theme, runs, acts, ip } = S();
-  return { app: "nexa-ai", version: 2, exported: new Date().toISOString(), data: { settings: { name, role, style, theme, runs, ip }, chats, projects, milestones, portfolio, acts }, saved: await X.db.all("saved"), images: await pack("images"), vault: await pack("vault") };
+  const { chats, projects, milestones, portfolio, name, role, style, theme, runs, acts, ip, favPrompts, myPrompts } = S();
+  return { app: "nexa-ai", version: 2, exported: new Date().toISOString(), data: { settings: { name, role, style, theme, runs, ip }, chats, projects, milestones, portfolio, acts, favPrompts, myPrompts }, saved: await X.db.all("saved"), images: await pack("images"), vault: await pack("vault") };
 }
 export function validateBackup(o) {
   if (!o || o.app !== "nexa-ai" || typeof o.data !== "object" || !o.data) return "This is not a Nexa AI backup file.";
@@ -194,6 +194,7 @@ export async function restoreBackup(o) {
   const bad = validateBackup(o); if (bad) throw new Error(bad);
   const s = S(), d = o.data, merge = (cur, inc) => { const ids = new Set(cur.map((x) => x.id)); return [...cur, ...(Array.isArray(inc) ? inc : []).filter((x) => x && x.id && !ids.has(x.id))]; };
   s.chats = merge(s.chats, d.chats); s.projects = merge(s.projects, d.projects); s.milestones = merge(s.milestones, d.milestones); s.acts = merge(s.acts, d.acts).slice(0, 80);
+  { const ids = new Set((s.myPrompts || []).map((x) => x.id)); s.myPrompts = [...(s.myPrompts || []), ...(Array.isArray(d.myPrompts) ? d.myPrompts : []).filter((x) => x && x.id && !ids.has(x.id))]; s.favPrompts = [...new Set([...(s.favPrompts || []), ...(Array.isArray(d.favPrompts) ? d.favPrompts : [])])]; }
   if (d.portfolio && !Object.values(s.portfolio).some(Boolean)) s.portfolio = { ...s.portfolio, ...d.portfolio };
   if (d.settings) { if (!s.name) s.name = String(d.settings.name || "").slice(0, 40); if (!s.role) s.role = String(d.settings.role || "").slice(0, 40); }
   ensure(s); X.save();

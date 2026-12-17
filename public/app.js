@@ -8,6 +8,7 @@ import * as cloud from "./js/cloud.js";
 import * as gate from "./js/gate.js";
 import * as gauth from "./js/auth.js";
 import * as ws from "./js/workspace.js";
+import * as pl from "./js/prompts.js";
 
 const $ = (s) => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -34,12 +35,13 @@ const FEAT = {
   portfolio: { i: "brief", t: "Portfolio", d: "Build, preview, download and print your portfolio.", net: "off" },
   vault: { i: "vault", t: "Evidence Vault", d: "Keep certificates and project proof on this device.", net: "off" },
   idea: { i: "bulb", t: "Idea generator", d: "Fresh, specific ideas for business, content and projects.", net: "ai" },
+  prompts: { i: "list", t: "Prompt Library", d: "Ready-made prompts for study, writing, freelancing, code and content. Copy them or send them to chat. Free, works offline.", net: "off" },
   notes: { i: "layers", t: "Notes visualizer", d: "Paste notes and see them as a mind map, key points and flashcards. Free, no AI needed.", net: "off" },
   library: { i: "mark", t: "Library", d: "Saved images, texts and chats. Search all of it.", net: "off" },
   history: { i: "hist", t: "Recent activity", net: "off" },
   prefs: { i: "set", t: "Profile and settings", net: "off" },
 };
-const GROUPS = [["", ["home"]], ["Create", ["chat", "lab", "image", "video"]], ["My work", ["projects", "timeline", "portfolio", "vault"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "library"]], ["Account", ["history", "prefs"]]];
+const GROUPS = [["", ["home"]], ["Create", ["chat", "lab", "image", "video"]], ["My work", ["projects", "timeline", "portfolio", "vault"]], ["Write and learn", ["write", "code", "study", "sum", "tr", "idea", "pdf"]], ["Notes and saved", ["notes", "prompts", "library"]], ["Account", ["history", "prefs"]]];
 const bdg = (n) => n === "ai" ? `<span class="bdg both" title="Uses the online AI when connected, or the optional on-device model.">${ic("cpu")}${typeof cloudOk === "function" && cloudOk() ? "Online AI" : "AI"}</span>` : `<span class="bdg off" title="Runs on your device">${ic("check")}On your device</span>`;
 
 /* ---------- Text tools that share one layout ---------- */
@@ -108,7 +110,7 @@ const DEFAULT_LOCAL_MODEL = "cpu:onnx-community/SmolLM2-360M-Instruct-ONNX";
 let S = { theme: "system", name: "", role: "", style: "balanced", engine: "auto", localModel: "", localReady: false, chats: [], runs: 0, acts: [], ip: { style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true } };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || localStorage.getItem("nexa.v4") || localStorage.getItem("nexa.v3") || "{}")); } catch { /* ignore */ }
 for (const k of ["acts", "chats"]) if (!Array.isArray(S[k])) S[k] = [];
-ws.ensure(S);
+ws.ensure(S); pl.ensure(S);
 S.ip = Object.assign({ style: "Realistic", ratio: "1:1", quality: "standard", n: 1, enh: true }, S.ip);
 if (!ISTYLES.includes(S.ip.style)) S.ip.style = "Realistic";
 if (!IRATIOS[S.ip.ratio]) S.ip.ratio = "1:1";
@@ -245,7 +247,7 @@ const NET = "";
 const V = {
   home() {
     const h = new Date().getHours(), g = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", n = S.chats.reduce((a, c) => a + c.msgs.length, 0), w = week(), mx = Math.max(1, ...w.map((x) => x.n));
-    const ids = ["chat", "lab", "projects", "timeline", "portfolio", "vault", "notes", "write", "code", "study", "sum", "tr", "idea", "image", "video", "pdf", "library"];
+    const ids = ["chat", "lab", "projects", "timeline", "portfolio", "vault", "notes", "prompts", "write", "code", "study", "sum", "tr", "idea", "image", "video", "pdf", "library"];
     return `<section class="hero"><div class="copy"><h1>${g}, <span class="gt">${esc(S.name || "there")}</span></h1><p>Your Intelligence. Beyond Limits. An AI assistant, project planner and portfolio builder in one calm workspace. Your chats, notes and files stay in this browser.</p><div class="hb"><button class="a" data-a="nav" data-v="chat">Start chatting</button><button class="b" data-a="nav" data-v="notes">Visualize notes</button></div></div>${HERO_ILL}</section>
     <div class="grid"><div class="card stat" style="--i:0"><b>${S.chats.length}</b><span class="mut">Conversations</span></div><div class="card stat" style="--i:1"><b>${LIB.images.length}</b><span class="mut">Saved images</span></div><div class="card stat" style="--i:2"><b>${S.runs}</b><span class="mut">Creations</span></div><div class="card stat" style="--i:3"><b>${LIB.saved.length}</b><span class="mut">Saved texts</span></div></div>
     <div class="card modecard"><div><b>${cloudOk() ? "Online AI is connected" : localOk() ? "On-device AI is ready" : "Connect your AI"}</b><div class="mut">${cloudOk() ? "Chat and every tool use the online AI. Your chats, notes and files stay in this browser." : localOk() ? "Chat and tools run on this device with the small offline model." : "Add your AI server address in Settings (one-time setup), or download the small offline model."}</div><div class="legend2">${bdg("ai")}${bdg("off")}</div></div></div>
@@ -305,6 +307,7 @@ V.projects = () => ws.projectsView();
 V.timeline = () => ws.timelineView();
 V.portfolio = () => ws.portfolioView();
 V.vault = () => ws.vaultView();
+V.prompts = () => pl.view(S, ic, head);
 ws.init({ S: () => S, save, render, toast, go, ic, db, copy, dl, log, svcNote, empty: EMPTY_ILL, view: () => view, ask: assistantRequest, aiReady: () => cloudOk() || localOk(), stop: () => { if (ctl) ctl.abort(); }, reload: loadLib });
 
 /* ---------- Notes visualizer (free: runs fully in the browser) ---------- */
@@ -739,6 +742,14 @@ document.addEventListener("click", (e) => {
   if (b.hasAttribute("data-net") && !online) { toast(OFFMSG); return; }
   if (a === "nav") { closeLB(); go(d.v); }
   else if (a === "menu") { $("#side").classList.toggle("open"); $("#scrim").classList.toggle("open"); }
+  else if (a === "pcat") { pl.P.fav = d.c === "fav"; if (!pl.P.fav) pl.P.cat = d.c; render(); }
+  else if (a === "pfav") { pl.ensure(S); const i = S.favPrompts.indexOf(d.id); if (i >= 0) S.favPrompts.splice(i, 1); else S.favPrompts.push(d.id); save(); render(); }
+  else if (a === "pcopy") { const p = pl.find(S, d.id); if (p) copy(p.text); }
+  else if (a === "puse") { const p = pl.find(S, d.id); if (p) { if (busy && ctl) ctl.abort(); cur = null; draft = p.text; go("chat"); toast("Prompt added to the chat box. Replace the [blanks], then send."); } }
+  else if (a === "padd") { pl.P.adding = true; render(); const t = $("#pltitle"); if (t) t.focus(); }
+  else if (a === "pcancel") { pl.P.adding = false; render(); }
+  else if (a === "psave") { const t = ($("#pltitle").value || "").trim(), x = ($("#pltext").value || "").trim(); if (!x) return toast("Write the prompt text first."); pl.ensure(S); if (S.myPrompts.length >= 100) return toast("You can keep up to 100 of your own prompts."); S.myPrompts.unshift({ id: "m" + uid(), title: (t || x.slice(0, 40)).slice(0, 60), text: x.slice(0, 4000) }); pl.P.adding = false; pl.P.cat = "Mine"; pl.P.fav = false; save(); render(); toast("Prompt saved."); }
+  else if (a === "pdel") { pl.ensure(S); S.myPrompts = S.myPrompts.filter((m) => m.id !== d.id); S.favPrompts = S.favPrompts.filter((f) => f !== d.id); save(); render(); toast("Prompt deleted."); }
   else if (a === "newchat") { if (busy && ctl) ctl.abort(); cur = null; draft = ""; go("chat"); }
   else if (a === "clearchat") { if (!sureChat) { sureChat = true; render(); } else { if (busy && ctl) ctl.abort(); S.chats = S.chats.filter((c) => c.id !== cur); cur = null; sureChat = false; save(); render(); toast("Conversation cleared"); } }
   else if (a === "export") { const c = chat(); if (c) dl(`nexa-chat-${slug(c.title)}.md`, new Blob([`# ${c.title}\n\n` + c.msgs.map((m) => `**${m.role === "user" ? "You" : "Nexa AI"}:**\n\n${m.content}`).join("\n\n---\n\n")], { type: "text/markdown" })); }
@@ -846,6 +857,7 @@ document.addEventListener("change", (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "q") { q = t.value; const p = t.selectionStart; render(); const n = $("#q"); n.focus(); n.setSelectionRange(p, p); }
+  else if (t.id === "plq") { pl.P.q = t.value; const r = $("#plres"); if (r) r.innerHTML = pl.listHTML(S, ic); }
   else if (t.id === "lq") { libq = t.value; const r = $("#libres"); if (r) r.innerHTML = libH(); }
   else if (t.id === "nm") { S.name = t.value; save(); side(); } else if (t.id === "rl") { S.role = t.value; save(); side(); }
   else if (t.id === "inp") draft = t.value;
